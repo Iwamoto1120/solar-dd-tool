@@ -1,0 +1,5 @@
+*.pdf
+*.xlsx
+*.py
+*.json
+.DS_Store

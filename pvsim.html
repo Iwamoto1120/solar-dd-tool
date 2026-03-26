@@ -1,0 +1,3463 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PVシミュレーション & 影解析 — セカンダリー太陽光DD</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<style>
+:root {
+  --neon-cyan:#00d4ff;--neon-pink:#ff6b9d;--neon-green:#c3f73a;
+  --neon-yellow:#ffd93d;--neon-purple:#b388ff;--neon-orange:#ff9100;
+  --bg:#0a0a14;--bg-subtle:#0e0e1c;--card:#141428;--card-hover:#1c1c38;
+  --text:#e4e4f0;--text-muted:#7a7aa0;--border:#1e1e3a;
+  --glow-cyan:0 0 30px rgba(0,212,255,0.12),0 0 60px rgba(0,212,255,0.04);
+  --glow-pink:0 0 30px rgba(255,107,157,0.12);
+  --glow-green:0 0 30px rgba(195,247,58,0.12);
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,'Hiragino Sans','Yu Gothic',system-ui,sans-serif;background:var(--bg);color:var(--text);line-height:1.7;background-image:radial-gradient(ellipse 80% 60% at 50% 0%,rgba(0,212,255,0.03) 0%,transparent 60%),radial-gradient(ellipse 60% 40% at 80% 100%,rgba(179,136,255,0.02) 0%,transparent 50%);background-attachment:fixed;min-height:100vh}
+.container{max-width:1400px;margin:0 auto;padding:24px 20px}
+header{background:linear-gradient(135deg,#08081a 0%,#161640 40%,#0c1c2c 100%);border:1px solid rgba(0,212,255,0.15);border-bottom:2px solid var(--neon-cyan);color:white;padding:36px 32px;border-radius:16px;margin-bottom:28px;box-shadow:var(--glow-cyan),inset 0 1px 0 rgba(255,255,255,0.03);position:relative;overflow:hidden}
+header::before{content:'';position:absolute;top:-50%;right:-20%;width:400px;height:400px;background:radial-gradient(circle,rgba(0,212,255,0.06) 0%,transparent 70%);pointer-events:none}
+header h1{font-size:26px;margin-bottom:8px;color:var(--neon-cyan);text-shadow:0 0 20px rgba(0,212,255,0.25);letter-spacing:0.5px;font-weight:700}
+header .subtitle{font-size:13px;color:var(--text-muted);letter-spacing:0.3px}
+.step-nav{display:flex;gap:4px;margin-bottom:28px;background:var(--card);border-radius:12px;padding:6px;border:1px solid var(--border)}
+.step-btn{flex:1;padding:12px 8px;border:none;border-radius:8px;background:transparent;color:var(--text-muted);cursor:pointer;font-size:12px;font-weight:600;transition:all .3s;text-align:center;letter-spacing:.3px}
+.step-btn:hover{background:rgba(0,212,255,0.05);color:var(--text)}
+.step-btn.active{background:linear-gradient(135deg,rgba(0,212,255,0.15),rgba(179,136,255,0.1));color:var(--neon-cyan);border:1px solid rgba(0,212,255,0.2);box-shadow:0 0 20px rgba(0,212,255,0.08)}
+.step-btn.completed{color:var(--neon-green)}
+.step-btn .step-num{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:rgba(255,255,255,0.05);margin-bottom:4px;font-size:11px;font-weight:700}
+.step-btn.active .step-num{background:rgba(0,212,255,0.2);color:var(--neon-cyan)}
+.step-btn.completed .step-num{background:rgba(195,247,58,0.2);color:var(--neon-green)}
+.step-panel{display:none}.step-panel.active{display:block;animation:fadeIn .3s ease}
+@keyframes fadeIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+.card{background:linear-gradient(145deg,var(--card) 0%,#181838 100%);border-radius:14px;padding:24px;margin-bottom:20px;border:1px solid var(--border);box-shadow:0 4px 20px rgba(0,0,0,0.25)}
+.card h2{font-size:16px;color:var(--neon-cyan);margin-bottom:16px;padding-bottom:10px;border-bottom:1px solid var(--border);text-shadow:0 0 15px rgba(0,212,255,0.15)}
+.card h3{font-size:14px;color:var(--neon-purple);margin:16px 0 10px}
+.form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+.form-group{margin-bottom:12px}
+.form-group label{display:block;font-size:12px;color:var(--text-muted);margin-bottom:5px;letter-spacing:.5px;font-weight:500}
+.form-group input,.form-group select,.form-group textarea{width:100%;padding:10px 14px;border-radius:8px;border:1px solid var(--border);background:rgba(255,255,255,0.03);color:var(--text);font-size:14px;transition:border-color .3s;font-family:inherit}
+.form-group input:focus,.form-group select:focus,.form-group textarea:focus{outline:none;border-color:rgba(0,212,255,0.4);box-shadow:0 0 15px rgba(0,212,255,0.08)}
+.form-group select option{background:var(--card);color:var(--text)}
+.btn{padding:10px 24px;border:none;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;transition:all .3s;letter-spacing:.3px}
+.btn-primary{background:linear-gradient(135deg,rgba(0,212,255,0.2),rgba(179,136,255,0.15));color:var(--neon-cyan);border:1px solid rgba(0,212,255,0.25)}
+.btn-primary:hover{background:linear-gradient(135deg,rgba(0,212,255,0.3),rgba(179,136,255,0.25));box-shadow:var(--glow-cyan)}
+.btn-green{background:linear-gradient(135deg,rgba(195,247,58,0.2),rgba(0,212,255,0.1));color:var(--neon-green);border:1px solid rgba(195,247,58,0.25)}
+.btn-green:hover{box-shadow:var(--glow-green)}
+.btn-pink{background:linear-gradient(135deg,rgba(255,107,157,0.2),rgba(179,136,255,0.1));color:var(--neon-pink);border:1px solid rgba(255,107,157,0.25)}
+.nav-buttons{display:flex;justify-content:space-between;margin-top:20px;gap:12px}
+.upload-zone{border:2px dashed var(--border);border-radius:12px;padding:30px 20px;text-align:center;cursor:pointer;transition:all .3s;background:rgba(0,212,255,0.02);margin-bottom:12px}
+.upload-zone:hover,.upload-zone.dragover{border-color:rgba(0,212,255,0.4);background:rgba(0,212,255,0.05);box-shadow:0 0 30px rgba(0,212,255,0.08)}
+.upload-zone .icon{font-size:28px;margin-bottom:6px}
+.upload-zone .label{color:var(--text-muted);font-size:13px}
+.upload-zone .hint{color:var(--text-muted);font-size:11px;margin-top:4px;opacity:.6}
+.kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:16px 0}
+.kpi-card{background:rgba(255,255,255,0.025);border-radius:10px;padding:16px;border:1px solid var(--border);border-left:3px solid var(--neon-cyan);transition:transform .2s}
+.kpi-card:hover{transform:translateY(-2px)}
+.kpi-card .kpi-label{font-size:10px;color:var(--text-muted);text-transform:uppercase;letter-spacing:1px}
+.kpi-card .kpi-value{font-size:24px;font-weight:700;margin:4px 0 2px;color:#fff}
+.kpi-card .kpi-unit{font-size:11px;color:var(--text-muted)}
+.kpi-card.green{border-left-color:var(--neon-green)}.kpi-card.green .kpi-value{color:var(--neon-green)}
+.kpi-card.yellow{border-left-color:var(--neon-yellow)}.kpi-card.yellow .kpi-value{color:var(--neon-yellow)}
+.kpi-card.red{border-left-color:var(--neon-pink)}.kpi-card.red .kpi-value{color:var(--neon-pink)}
+.alert-list{display:flex;flex-direction:column;gap:8px;margin:12px 0}
+.alert-item{padding:10px 14px;border-radius:8px;font-size:13px;display:flex;align-items:flex-start;gap:8px}
+.alert-item.red{background:rgba(255,107,157,0.08);border:1px solid rgba(255,107,157,0.2);color:var(--neon-pink)}
+.alert-item.yellow{background:rgba(255,217,61,0.08);border:1px solid rgba(255,217,61,0.2);color:var(--neon-yellow)}
+.alert-item.green{background:rgba(195,247,58,0.08);border:1px solid rgba(195,247,58,0.2);color:var(--neon-green)}
+.alert-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;margin-top:5px}
+.alert-item.red .alert-dot{background:var(--neon-pink);box-shadow:0 0 8px var(--neon-pink)}
+.alert-item.yellow .alert-dot{background:var(--neon-yellow);box-shadow:0 0 8px var(--neon-yellow)}
+.alert-item.green .alert-dot{background:var(--neon-green);box-shadow:0 0 8px var(--neon-green)}
+.chart-container{position:relative;height:300px;margin:16px 0}
+.chart-container.tall{height:400px}
+.panel-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.checklist-section{margin-bottom:24px}
+.checklist-section h3{font-size:14px;color:var(--neon-purple);margin-bottom:12px;padding:8px 12px;background:rgba(179,136,255,0.06);border-radius:8px;border-left:3px solid var(--neon-purple)}
+.check-item{display:flex;align-items:center;gap:8px;padding:6px 12px;border-bottom:1px solid rgba(255,255,255,0.03);font-size:13px}
+.check-item .check-icon{flex-shrink:0;width:20px;text-align:center}
+.check-item .check-label{flex:1}
+.check-item .check-status{font-size:11px;white-space:nowrap}
+.detail-table{width:100%;border-collapse:separate;border-spacing:0;font-size:12px}
+.detail-table th{text-align:left;padding:10px 12px;background:rgba(0,212,255,0.06);color:var(--neon-cyan);font-weight:600;letter-spacing:.5px;border-bottom:1px solid var(--border)}
+.detail-table td{padding:8px 12px;border-bottom:1px solid rgba(255,255,255,0.03);color:var(--text)}
+.detail-table tr:hover td{background:rgba(255,255,255,0.015)}
+.loading-spinner{display:inline-block;width:16px;height:16px;border:2px solid var(--border);border-top-color:var(--neon-cyan);border-radius:50%;animation:spin .6s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.progress-bar{height:4px;background:var(--border);border-radius:2px;overflow:hidden;margin:8px 0}
+.progress-bar-fill{height:100%;background:linear-gradient(90deg,var(--neon-cyan),var(--neon-purple));border-radius:2px;transition:width .3s}
+.tab-bar{display:flex;gap:2px;margin-bottom:16px}
+.tab-btn{padding:8px 16px;border:none;border-radius:6px 6px 0 0;background:rgba(255,255,255,0.03);color:var(--text-muted);cursor:pointer;font-size:12px;font-weight:500;transition:all .2s}
+.tab-btn.active{background:rgba(0,212,255,0.1);color:var(--neon-cyan);border-bottom:2px solid var(--neon-cyan)}
+.file-list{margin-top:8px;font-size:11px}
+.file-list-actions{display:flex;align-items:center;gap:8px;margin-top:6px}
+.file-list-actions button{font-size:10px;padding:3px 10px;border-radius:4px;border:1px solid var(--border);background:rgba(255,107,157,0.08);color:var(--neon-pink);cursor:pointer;transition:all .2s}
+.file-list-actions button:hover{background:rgba(255,107,157,0.2)}
+.file-list-actions button:disabled{opacity:0.3;cursor:default}
+.file-list-actions .sel-count{font-size:10px;color:var(--text-muted)}
+.file-item{display:flex;align-items:center;padding:4px 8px;margin:2px 0;background:rgba(255,255,255,0.03);border-radius:4px;color:var(--text-muted);transition:background .15s}
+.file-item.selected{background:rgba(255,107,157,0.08);color:var(--text)}
+.file-item input[type="checkbox"]{margin-right:8px;accent-color:var(--neon-pink);cursor:pointer}
+.file-item .fname{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-right:8px}
+.file-item .fsize{color:var(--neon-cyan);margin-right:8px;white-space:nowrap}
+.upload-progress{margin-top:6px;font-size:11px;color:var(--text-muted)}
+.upload-progress .progress-bar{height:4px;margin:4px 0}
+.analysis-status{font-size:11px;font-weight:600;padding:3px 10px;border-radius:12px;white-space:nowrap}
+.analysis-status.running{background:rgba(0,212,255,0.15);color:var(--neon-cyan)}
+.analysis-status.done{background:rgba(195,247,58,0.15);color:var(--neon-green)}
+.analysis-status.skip{background:rgba(255,255,255,0.05);color:var(--text-muted)}
+.analysis-status.error{background:rgba(255,107,157,0.15);color:var(--neon-pink)}
+/* Leaflet Dark Neon Overrides */
+#shadeMapContainer{margin:16px 0;border-radius:12px;overflow:hidden;border:1px solid var(--border)}
+#shadeMap{height:400px;width:100%;background:#0a0a14}
+#shadeMap .leaflet-tile-pane{filter:brightness(0.75) contrast(1.1) saturate(0.8)}
+#shadeMap .leaflet-control-zoom a{background:var(--card);color:var(--neon-cyan);border-color:var(--border)}
+#shadeMap .leaflet-control-zoom a:hover{background:var(--card-hover)}
+#shadeMap .leaflet-control-attribution{background:rgba(10,10,20,0.8)!important;color:var(--text-muted)!important;font-size:9px}
+#shadeMap .leaflet-control-attribution a{color:var(--neon-cyan)!important}
+.shade-popup{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px;color:var(--text);min-width:220px}
+.shade-popup h4{color:var(--neon-pink);font-size:13px;margin-bottom:10px}
+.shade-popup label{display:block;font-size:11px;color:var(--text-muted);margin:6px 0 3px}
+.shade-popup input,.shade-popup select{width:100%;padding:6px 8px;border-radius:6px;border:1px solid var(--border);background:rgba(255,255,255,0.03);color:var(--text);font-size:12px}
+.shade-popup .shade-popup-btns{display:flex;gap:8px;margin-top:10px}
+.shade-popup .shade-popup-btns button{flex:1;padding:6px;border:none;border-radius:6px;font-size:11px;font-weight:600;cursor:pointer}
+.shade-popup .btn-add{background:rgba(195,247,58,0.2);color:var(--neon-green);border:1px solid rgba(195,247,58,0.3)}
+.shade-popup .btn-cancel{background:rgba(255,107,157,0.1);color:var(--neon-pink);border:1px solid rgba(255,107,157,0.2)}
+.obstacle-list{margin-top:12px}
+.obstacle-item{display:grid;grid-template-columns:1fr auto auto auto auto;gap:8px;align-items:center;padding:8px 10px;border-bottom:1px solid rgba(255,255,255,0.03);font-size:12px}
+.obstacle-item:hover{background:rgba(255,255,255,0.015);border-radius:6px}
+.obstacle-item .obs-type{color:var(--neon-pink);font-weight:600}
+.obstacle-item .obs-detail{color:var(--text-muted)}
+.obstacle-item .obs-remove{background:none;border:none;color:var(--neon-pink);cursor:pointer;font-size:14px;padding:2px 6px;border-radius:4px}
+.obstacle-item .obs-remove:hover{background:rgba(255,107,157,0.15)}
+.shade-crosshair{cursor:crosshair!important}
+.shade-crosshair .leaflet-interactive{cursor:crosshair!important}
+.heatmap-legend{background:rgba(10,10,20,0.9)!important;border:1px solid var(--border)!important;border-radius:8px!important;padding:10px 12px!important;color:var(--text)!important;font-size:11px!important;line-height:1.6}
+.heatmap-legend .legend-title{font-weight:600;color:var(--neon-cyan);margin-bottom:6px;font-size:12px}
+.heatmap-legend .legend-row{display:flex;align-items:center;gap:6px;margin:2px 0}
+.heatmap-legend .legend-color{width:16px;height:10px;border-radius:2px;flex-shrink:0}
+.multi-point-controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.multi-point-controls .btn{padding:7px 14px;font-size:12px}
+.leaflet-popup-content-wrapper{background:transparent!important;box-shadow:none!important;padding:0!important}
+.leaflet-popup-content{margin:0!important}
+.leaflet-popup-tip{border-top-color:var(--card)!important}
+@media print{
+  body{background:#fff!important;color:#222!important}
+  header,.step-nav,.nav-buttons,.no-print{display:none!important}
+  .step-panel{display:block!important}
+  .step-panel:not(#step4){display:none!important}
+  #step4{display:block!important}
+  #shadeMapContainer{display:none!important}
+  .card{background:#fff!important;border:1px solid #ddd!important;box-shadow:none!important}
+}
+@media(max-width:768px){
+  .step-nav{flex-wrap:wrap}.step-btn{font-size:10px;padding:8px 4px}
+  .form-grid{grid-template-columns:1fr}.panel-grid{grid-template-columns:1fr}
+  header{padding:24px 20px}header h1{font-size:20px}
+}
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>PV シミュレーション & 影解析</h1>
+    <div class="subtitle">Secondary Solar PV — Simulation & Shading Analysis Tool</div>
+    <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn btn-primary" onclick="exportInputData()" style="font-size:11px;padding:6px 14px">入力データ エクスポート</button>
+      <label class="btn btn-green" style="cursor:pointer;font-size:11px;padding:6px 14px">
+        入力データ インポート
+        <input type="file" accept=".json" onchange="importInputData(event)" style="display:none">
+      </label>
+      <span id="inputDataStatus" style="font-size:11px;color:var(--neon-green);align-self:center"></span>
+    </div>
+  </header>
+
+  <div class="step-nav">
+    <button class="step-btn active" onclick="goStep(1)" id="nav1"><div class="step-num">1</div><div>案件情報・設定</div></button>
+    <button class="step-btn" onclick="goStep(2)" id="nav2"><div class="step-num">2</div><div>影解析</div></button>
+    <button class="step-btn" onclick="goStep(3)" id="nav3"><div class="step-num">3</div><div>ドキュメント</div></button>
+    <button class="step-btn" onclick="goStep(4)" id="nav4"><div class="step-num">4</div><div>結果</div></button>
+  </div>
+
+  <!-- ===== STEP 1: 案件情報・シミュレーション設定 ===== -->
+  <div class="step-panel active" id="step1">
+    <div class="card">
+      <h2>基本情報</h2>
+      <div class="form-grid">
+        <div class="form-group"><label>案件名称</label><input type="text" id="projName" placeholder="例: ○○太陽光発電所"></div>
+        <div class="form-group"><label>緯度</label><input type="number" id="projLat" placeholder="例: 36.08" step="0.001"></div>
+        <div class="form-group"><label>経度</label><input type="number" id="projLon" placeholder="例: 140.11" step="0.001"></div>
+        <div class="form-group"><label>設備容量 DC (kWp)</label><input type="number" id="projDC" placeholder="例: 2000" step="0.1"></div>
+        <div class="form-group"><label>PCS容量 AC (kW)</label><input type="number" id="projAC" placeholder="例: 1500" step="0.1"></div>
+        <div class="form-group"><label>FIT単価 (円/kWh)</label><input type="number" id="projFIT" placeholder="例: 36" step="0.01"></div>
+        <div class="form-group"><label>運転開始日 (COD)</label><input type="date" id="projCOD"></div>
+      </div>
+    </div>
+
+    <!-- Card 1: モジュール仕様 -->
+    <div class="card">
+      <h2>モジュール仕様</h2>
+      <p style="font-size:11px;color:var(--text-muted);margin-bottom:12px">PDF/Excelデータシートをアップロードすると自動反映します。手動入力も可能です。</p>
+      <div style="margin-bottom:16px">
+        <label class="btn btn-primary" style="cursor:pointer;font-size:12px;padding:8px 16px">
+          モジュールデータシートをアップロード
+          <input type="file" accept=".pdf,.xlsx,.xls" onchange="uploadModuleSpec(event)" style="display:none">
+        </label>
+        <span id="moduleUploadStatus" style="font-size:12px;margin-left:8px"></span>
+      </div>
+      <div class="form-grid">
+        <div class="form-group"><label>メーカー・型式</label><input type="text" id="modName" placeholder="例: LONGi LR5-72HBD-550M"></div>
+        <div class="form-group"><label>公称最大出力 Pmax (Wp)</label><input type="number" id="modPmax" placeholder="例: 550" step="0.1"></div>
+        <div class="form-group"><label>開放電圧 Voc (V)</label><input type="number" id="modVoc" placeholder="例: 49.65" step="0.01"></div>
+        <div class="form-group"><label>短絡電流 Isc (A)</label><input type="number" id="modIsc" placeholder="例: 13.95" step="0.01"></div>
+        <div class="form-group"><label>最大出力動作電圧 Vmp (V)</label><input type="number" id="modVmp" placeholder="例: 41.80" step="0.01"></div>
+        <div class="form-group"><label>最大出力動作電流 Imp (A)</label><input type="number" id="modImp" placeholder="例: 13.16" step="0.01"></div>
+        <div class="form-group"><label>温度係数 &#945;_Isc (%/&#176;C)</label><input type="number" id="modAlphaIsc" placeholder="例: 0.048" step="0.001"></div>
+        <div class="form-group"><label>温度係数 &#946;_Voc (%/&#176;C)</label><input type="number" id="modBetaVoc" placeholder="例: -0.27" step="0.01"></div>
+        <div class="form-group"><label>温度係数 &#947;_Pmax (%/&#176;C)</label><input type="number" id="projGamma" value="-0.45" step="0.01"></div>
+        <div class="form-group"><label>モジュール寸法 長辺 (mm)</label><input type="number" id="modLong" placeholder="例: 2256" step="1"></div>
+        <div class="form-group"><label>モジュール寸法 短辺 (mm)</label><input type="number" id="modShort" placeholder="例: 1133" step="1"></div>
+        <div class="form-group"><label>セル数</label><input type="number" id="modCells" placeholder="例: 144" step="1"></div>
+      </div>
+      <h3>両面パネル（Bifacial）</h3>
+      <div class="form-grid">
+        <div class="form-group"><label>両面パネル</label>
+          <select id="projBifacial" onchange="toggleBifacialFields()">
+            <option value="0">単面（Monofacial）</option>
+            <option value="1">両面（Bifacial）</option>
+          </select>
+        </div>
+        <div class="form-group bifacial-field" style="display:none"><label>両面性係数 (Bifaciality)</label><input type="number" id="projBifaciality" value="0.70" step="0.01" min="0" max="1"></div>
+      </div>
+    </div>
+
+    <!-- Card 2: PCS仕様 -->
+    <div class="card">
+      <h2>PCS（パワーコンディショナ）仕様</h2>
+      <p style="font-size:11px;color:var(--text-muted);margin-bottom:12px">PDF/Excelデータシートをアップロードすると自動反映します。</p>
+      <div style="margin-bottom:16px">
+        <label class="btn btn-primary" style="cursor:pointer;font-size:12px;padding:8px 16px">
+          PCSデータシートをアップロード
+          <input type="file" accept=".pdf,.xlsx,.xls" onchange="uploadPCSSpec(event)" style="display:none">
+        </label>
+        <span id="pcsUploadStatus" style="font-size:12px;margin-left:8px"></span>
+      </div>
+      <div class="form-grid">
+        <div class="form-group"><label>メーカー・型式</label><input type="text" id="pcsName" placeholder="例: TMEIC PVL-L0500"></div>
+        <div class="form-group"><label>定格出力 (kW)</label><input type="number" id="pcsRatedKw" placeholder="例: 500" step="0.1"></div>
+        <div class="form-group"><label>最大変換効率 (%)</label><input type="number" id="pcsEff" placeholder="例: 98.5" step="0.1"></div>
+        <div class="form-group"><label>MPPT電圧範囲 下限 (V)</label><input type="number" id="pcsMpptMin" placeholder="例: 570" step="1"></div>
+        <div class="form-group"><label>MPPT電圧範囲 上限 (V)</label><input type="number" id="pcsMpptMax" placeholder="例: 850" step="1"></div>
+        <div class="form-group"><label>起動電圧 (V)</label><input type="number" id="pcsStartV" placeholder="例: 420" step="1"></div>
+        <div class="form-group"><label>最大入力電圧 (V)</label><input type="number" id="pcsMaxV" placeholder="例: 1000" step="1"></div>
+        <div class="form-group"><label>最大入力電流 (A)</label><input type="number" id="pcsMaxI" placeholder="例: 960" step="0.1"></div>
+      </div>
+    </div>
+
+    <!-- Card 3: アレイ構成 -->
+    <div class="card">
+      <h2>アレイ構成</h2>
+      <div class="form-grid">
+        <div class="form-group"><label>アレイ1 傾斜角 (&#176;)</label><input type="number" id="arr1Tilt" value="5" step="0.5"></div>
+        <div class="form-group"><label>アレイ1 方位角 (&#176;, 180=南)</label><input type="number" id="arr1Az" value="180" step="1"></div>
+        <div class="form-group"><label>アレイ1 容量比率</label><input type="number" id="arr1Frac" value="1.0" step="0.1" min="0" max="1"></div>
+        <div class="form-group"><label>アレイ2 傾斜角 (&#176;)</label><input type="number" id="arr2Tilt" placeholder="使用しない場合は空欄" step="0.5"></div>
+        <div class="form-group"><label>アレイ2 方位角 (&#176;)</label><input type="number" id="arr2Az" placeholder="" step="1"></div>
+        <div class="form-group"><label>アレイ2 容量比率 (0=使用しない)</label><input type="number" id="arr2Frac" value="0" step="0.1" min="0" max="1"></div>
+      </div>
+      <h3>列間設定（任意 -- 近接影計算用）</h3>
+      <div class="form-grid">
+        <div class="form-group"><label>アレイピッチ / 列間距離 (m)</label><input type="number" id="projRowPitch" placeholder="例: 3.5" step="0.1"></div>
+        <div class="form-group"><label>コレクター幅（傾斜面方向）(m)</label><input type="number" id="projCollectorWidth" placeholder="例: 2.3" step="0.01"></div>
+        <div class="form-group"><label>地上最低高さ (m)</label><input type="number" id="projGroundClearance" value="0.5" step="0.1"></div>
+      </div>
+    </div>
+
+    <!-- Card 4: 損失パラメータ -->
+    <div class="card">
+      <h2>損失パラメータ <span style="font-size:11px;color:var(--text-muted);font-weight:400">（PVsyst推奨デフォルト値）</span></h2>
+      <div class="form-grid">
+        <div class="form-group"><label>ソイリング損失 (%)</label><input type="number" id="projSoiling" value="3" step="0.5" title="PVsyst推奨: 3%"></div>
+        <div class="form-group"><label>ミスマッチ損失 (%)</label><input type="number" id="projMismatch" value="2" step="0.5" title="PVsyst推奨: 2%"></div>
+        <div class="form-group"><label>DC配線損失 (%)</label><input type="number" id="projWiringDC" value="1.5" step="0.1" title="PVsyst推奨: 1.5%"></div>
+        <div class="form-group"><label>AC配線損失 (%)</label><input type="number" id="projWiringAC" value="0.5" step="0.1" title="PVsyst推奨: 0.5%"></div>
+        <div class="form-group"><label>トランス損失 (%)</label><input type="number" id="projTransformer" value="1.0" step="0.1" title="PVsyst推奨: 1.0%"></div>
+        <div class="form-group"><label>不可用率 / システムロス (%)</label><input type="number" id="projUnavail" value="2.0" step="0.5" title="PVsyst推奨: 2%"></div>
+        <div class="form-group"><label>所内消費 (%)</label><input type="number" id="projPlantConsumption" value="0" step="0.1" min="0" title="発電所の所内消費電力（変圧器冷却、監視装置等）"></div>
+        <div class="form-group"><label>LID 初年度劣化 (%)</label><input type="number" id="projLID" value="2.5" step="0.1" title="PVsyst推奨: 2.5%"></div>
+        <div class="form-group"><label>年間劣化率 (%/年)</label><input type="number" id="projDegRate" value="0.7" step="0.1" title="PVsyst推奨: 0.5-0.8%"></div>
+        <div class="form-group"><label>アルベド（地表反射率）</label><input type="number" id="projAlbedo" value="0.20" step="0.01" min="0" max="1" title="PVsyst推奨: 0.20"></div>
+      </div>
+      <h3>両面パネル損失 <span class="bifacial-field" style="display:none;font-size:11px;color:var(--neon-green)">（有効）</span></h3>
+      <div class="form-grid">
+        <div class="form-group bifacial-field" style="display:none"><label>裏面構造損失 (%)</label><input type="number" id="projRearStructLoss" value="10" step="1" min="0" max="50" title="PVsyst推奨: 10%"></div>
+        <div class="form-group bifacial-field" style="display:none"><label>裏面ミスマッチ損失 (%)</label><input type="number" id="projRearMismatch" value="10" step="1" min="0" max="30" title="PVsyst推奨: 10%"></div>
+      </div>
+      <h3>セル温度モデル（Faiman）</h3>
+      <div class="form-grid">
+        <div class="form-group"><label>プリセット</label>
+          <select id="projFaimanPreset" onchange="applyFaimanPreset()">
+            <option value="open">オープンラック (U0=25.0, U1=6.84)</option>
+            <option value="close">屋根密着型 (U0=22.0, U1=3.0)</option>
+            <option value="carport">カーポート (U0=26.0, U1=7.5)</option>
+            <option value="custom">カスタム</option>
+          </select>
+        </div>
+        <div class="form-group"><label>U0 (W/m&#178;K)</label><input type="number" id="projU0" value="25.0" step="0.1"></div>
+        <div class="form-group"><label>U1 (W/m&#178;K/(m/s))</label><input type="number" id="projU1" value="6.84" step="0.01"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>影解析設定</h2>
+      <div class="form-grid">
+        <div class="form-group"><label>解析距離</label>
+          <select id="shadeDistance">
+            <option value="2">2 km</option>
+            <option value="5" selected>5 km</option>
+            <option value="10">10 km</option>
+          </select>
+        </div>
+        <div class="form-group"><label>拡散光影係数</label>
+          <select id="shadeDiffuseFactor">
+            <option value="0.3">0.3（低 — 薄い影）</option>
+            <option value="0.5" selected>0.5（中 — 標準）</option>
+            <option value="0.7">0.7（高 — 濃い影）</option>
+          </select>
+        </div>
+      </div>
+      <div style="display:flex;gap:12px;margin:12px 0;flex-wrap:wrap">
+        <button class="btn btn-green" onclick="ShadingAnalyzer.fetchHorizonProfile()">地形ホライズン取得</button>
+      </div>
+      <div id="shadeMapContainer">
+        <div id="shadeMap"></div>
+        <p style="font-size:11px;color:var(--text-muted);margin-top:6px">地図上をクリックして障害物を追加します。ESRI衛星写真タイル表示。</p>
+      </div>
+      <div id="horizonStatus" style="font-size:12px;margin:8px 0"></div>
+      <div id="obstacleListContainer"></div>
+      <h3>マルチポイント影解析（任意）</h3>
+      <p style="font-size:11px;color:var(--text-muted);margin-bottom:8px">敷地をポリゴンで囲み、内部の複数点で個別に影損失を計算します。</p>
+      <div class="form-grid">
+        <div class="form-group"><label>グリッド間隔</label>
+          <select id="multiGridSpacing">
+            <option value="25">25 m（高精度）</option>
+            <option value="50" selected>50 m（標準）</option>
+            <option value="100">100 m（広域）</option>
+          </select>
+        </div>
+      </div>
+      <div class="multi-point-controls">
+        <button class="btn btn-primary" id="btnDrawPolygon" onclick="ShadingAnalyzer.startDrawing()">プラント範囲を描画</button>
+        <button class="btn btn-green" id="btnClosePolygon" onclick="ShadingAnalyzer.closePolygon()" style="display:none">描画完了</button>
+        <button class="btn btn-pink" id="btnClearPolygon" onclick="ShadingAnalyzer.clearPolygon()" style="display:none">範囲クリア</button>
+        <button class="btn btn-green" id="btnMultiAnalysis" onclick="ShadingAnalyzer.runMultiPointAnalysis()" style="display:none">マルチポイント解析実行</button>
+      </div>
+      <div id="multiPointStatus" style="font-size:12px;margin:6px 0"></div>
+      <div id="gridInfo" style="font-size:11px;color:var(--text-muted);margin:4px 0"></div>
+    </div>
+
+    <div class="nav-buttons">
+      <div></div>
+      <button class="btn btn-primary" onclick="completeStep(1);goStep(2)">次へ: 影解析 &rarr;</button>
+    </div>
+  </div>
+
+  <!-- ===== STEP 2: 影解析 ===== -->
+  <div class="step-panel" id="step2">
+    <div class="card">
+      <h2>影解析実行</h2>
+      <div style="margin-bottom:16px">
+        <button class="btn btn-green" onclick="runShadingAnalysis()" style="font-size:14px;padding:12px 32px">影解析を実行</button>
+        <span id="shadeStatus" style="margin-left:12px;font-size:12px"></span>
+      </div>
+    </div>
+    <div class="card" id="shadingResultCard" style="display:none">
+      <h2>影解析結果</h2>
+      <div class="kpi-grid" id="shadingKpis"></div>
+      <div class="panel-grid">
+        <div class="chart-container tall"><canvas id="chartHorizon"></canvas></div>
+        <div class="chart-container tall"><canvas id="chartShadingMonthly"></canvas></div>
+      </div>
+      <div class="alert-list" id="shadingAlerts"></div>
+    </div>
+    <div class="nav-buttons">
+      <button class="btn btn-pink" onclick="goStep(1)">&larr; 案件情報に戻る</button>
+      <button class="btn btn-primary" onclick="completeStep(2);goStep(3)">次へ: ドキュメント &rarr;</button>
+    </div>
+  </div>
+
+  <!-- ===== STEP 3: ドキュメントアップロード ===== -->
+  <div class="step-panel" id="step3">
+    <div class="card">
+      <h2>ドキュメントアップロード</h2>
+      <p style="font-size:12px;color:var(--text-muted);margin-bottom:12px">PDF / CSV / Excel ファイルをアップロードしてください。自動で「機器仕様書」または「O&Mレポート」に分類します。</p>
+      <div class="upload-zone" id="smartUploadZone"
+           ondrop="event.preventDefault();event.stopPropagation();this.classList.remove('dragover');handleSmartDrop(event)"
+           ondragover="event.preventDefault();this.classList.add('dragover')"
+           ondragleave="this.classList.remove('dragover')"
+           onclick="document.getElementById('smartFileInput').click()">
+        <div class="icon">&#128196;</div>
+        <div class="label">ファイルをドラッグ&ドロップ、またはクリックして選択</div>
+        <div class="hint">PDF / CSV / Excel (.xlsx, .xls) 対応 -- 複数ファイル可</div>
+        <input type="file" id="smartFileInput" style="display:none" accept=".pdf,.csv,.xlsx,.xls" multiple onchange="handleSmartUpload(event)">
+      </div>
+      <div id="smartStatus" style="font-size:12px;margin-top:8px"></div>
+    </div>
+
+    <div class="card">
+      <h2>抽出情報チェックリスト</h2>
+      <div id="infoChecklist"></div>
+    </div>
+
+    <div class="card">
+      <h2>アップロード済みファイル</h2>
+      <h3>機器仕様書</h3>
+      <div class="file-list" id="equipmentFiles"></div>
+      <div id="equipmentStatus" style="font-size:12px;margin-top:4px"></div>
+      <h3>O&Mレポート</h3>
+      <div class="file-list" id="omFiles"></div>
+      <div id="omStatus" style="font-size:12px;margin-top:4px"></div>
+    </div>
+
+    <div class="nav-buttons">
+      <button class="btn btn-pink" onclick="goStep(2)">&larr; 影解析に戻る</button>
+      <button class="btn btn-green" onclick="completeStep(3);goStep(4)">次へ: シミュレーション実行 &rarr;</button>
+    </div>
+  </div>
+
+  <!-- ===== STEP 4: シミュレーション結果 ===== -->
+  <div class="step-panel" id="step4">
+    <div class="card">
+      <h2>PVシミュレーション</h2>
+      <div style="margin-bottom:16px">
+        <button class="btn btn-green" id="btnRunSim" onclick="runSimulation()" style="font-size:14px;padding:12px 32px">
+          シミュレーション実行
+        </button>
+        <span id="simStatus" style="margin-left:12px;font-size:12px"></span>
+      </div>
+      <div id="simProgressContainer" style="display:none">
+        <div class="progress-bar"><div class="progress-bar-fill" id="simProgressFill" style="width:0%"></div></div>
+      </div>
+      <div id="pvSimKpis" class="kpi-grid"></div>
+    </div>
+
+    <div class="card" id="monthlySimCard" style="display:none">
+      <h2>月別シミュレーション結果</h2>
+      <div class="panel-grid">
+        <div class="chart-container tall"><canvas id="chartMonthlyEnergy"></canvas></div>
+        <div class="chart-container tall"><canvas id="chartMonthlyIrrad"></canvas></div>
+      </div>
+      <div style="margin-top:16px">
+        <table class="detail-table" id="monthlySimTable"></table>
+      </div>
+    </div>
+
+    <div class="card" id="yearlyProjectionCard" style="display:none">
+      <h2>年次劣化推移（COD〜現在）</h2>
+      <div class="chart-container tall"><canvas id="chartYearlyEnergy"></canvas></div>
+      <div style="margin-top:16px;overflow-x:auto">
+        <table class="detail-table" id="yearlyProjectionTable"></table>
+      </div>
+    </div>
+
+    <div class="card" id="simChartsCard" style="display:none">
+      <h2>予測 vs 実績</h2>
+      <div class="panel-grid">
+        <div class="chart-container"><canvas id="chartSimVsActual"></canvas></div>
+        <div class="chart-container"><canvas id="chartDeviation"></canvas></div>
+      </div>
+    </div>
+
+    <div class="card" id="anomalyCard" style="display:none">
+      <h2>異常検知パターン</h2>
+      <div id="anomalyList" class="alert-list"></div>
+    </div>
+
+    <div class="card" id="omHealthCard" style="display:none">
+      <h2>O&Mレポート 健全性評価</h2>
+      <p style="font-size:11px;color:var(--text-muted);margin-bottom:12px">O&Mレポートのテキストからリスクキーワードを自動検出し、電気・土木・機械の3軸で評価します。</p>
+      <div class="kpi-grid" id="omHealthKpis"></div>
+      <div id="omHealthDetails"></div>
+    </div>
+
+    <div class="card" id="exportCard" style="display:none">
+      <h2>エクスポート</h2>
+      <div style="display:flex;gap:12px;flex-wrap:wrap">
+        <button class="btn btn-primary" onclick="exportJSON()">JSON エクスポート</button>
+        <button class="btn btn-pink" onclick="importFromDDTool()">DDツールからインポート (JSON)</button>
+      </div>
+    </div>
+
+    <div class="nav-buttons">
+      <button class="btn btn-primary" onclick="goStep(3)">&larr; ドキュメントに戻る</button>
+      <div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ================================================================
+   STATE
+   ================================================================ */
+const S = {
+  project: {},
+  omData: [],
+  equipSpecs: {},
+  simResult: null,
+  anomalyResult: null,
+  kpis: { ewPR:0, degradation:0, avgAvail:0, mtbf:0, totalFaults:0 },
+  uploadedFiles: { equipment:[], om:[] },
+  omRawTexts: [],
+  charts: {},
+  horizonProfile: null,
+  obstacles: [],
+  shadingResult: null,
+  multiHorizonProfiles: new Map(),
+  multiShadingResults: null,
+  multiShadingAggregate: null,
+  plantBoundary: null,
+  gridPoints: null
+};
+
+/* ================================================================
+   GLOBAL FETCH WITH RETRY
+   ================================================================ */
+async function fetchRetry(url, maxRetries = 8, statusEl = null) {
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 30000);
+      const resp = await fetch(url, {signal: controller.signal});
+      clearTimeout(timeout);
+      if (resp.ok) return resp;
+      if ((resp.status === 429 || resp.status >= 500) && attempt < maxRetries) {
+        const wait = Math.min(3000 * Math.pow(1.5, attempt), 60000);
+        const sec = Math.round(wait / 1000);
+        if (statusEl) statusEl.innerHTML = `<span style="color:var(--neon-yellow)">⏳ API制限/サーバーエラー — ${sec}秒待機中... (リトライ ${attempt+1}/${maxRetries})</span>`;
+        await new Promise(r => setTimeout(r, wait));
+        continue;
+      }
+      throw new Error(`API error: ${resp.status} (${url.split('?')[0]})`);
+    } catch(e) {
+      if (e.message.startsWith('API error')) throw e;
+      if (attempt < maxRetries) {
+        const wait = Math.min(2000 * Math.pow(1.5, attempt), 30000);
+        const sec = Math.round(wait / 1000);
+        const reason = e.name === 'AbortError' ? 'タイムアウト' : '接続エラー';
+        if (statusEl) statusEl.innerHTML = `<span style="color:var(--neon-yellow)">⏳ ${reason} — ${sec}秒後に再試行... (${attempt+1}/${maxRetries})</span>`;
+        await new Promise(r => setTimeout(r, wait));
+        continue;
+      }
+      throw new Error(e.name === 'AbortError' ? 'APIタイムアウト（30秒）— ネットワーク接続を確認してください' : `ネットワークエラー: ${e.message}`);
+    }
+  }
+}
+
+/* ================================================================
+   UI NAVIGATION
+   ================================================================ */
+let currentStep = 1;
+const completedSteps = new Set();
+
+function goStep(n) {
+  document.querySelectorAll('.step-panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.step-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('step'+n).classList.add('active');
+  document.getElementById('nav'+n).classList.add('active');
+  currentStep = n;
+  if (n === 3) updateChecklist();
+  /* Invalidate Leaflet map when switching to step with map */
+  if (n === 1 && ShadingAnalyzer && ShadingAnalyzer.map) {
+    setTimeout(() => ShadingAnalyzer.map.invalidateSize(), 200);
+  }
+  window.scrollTo({top:0,behavior:'smooth'});
+}
+
+function completeStep(n) {
+  completedSteps.add(n);
+  document.getElementById('nav'+n).classList.add('completed');
+  if (n === 1) collectProjectInfo();
+}
+
+function toggleBifacialFields() {
+  const show = document.getElementById('projBifacial').value === '1';
+  document.querySelectorAll('.bifacial-field').forEach(el => el.style.display = show ? '' : 'none');
+}
+
+function applyFaimanPreset() {
+  const presets = {open:{u0:25.0,u1:6.84},close:{u0:22.0,u1:3.0},carport:{u0:26.0,u1:7.5}};
+  const sel = document.getElementById('projFaimanPreset').value;
+  const p = presets[sel];
+  if (p) {
+    document.getElementById('projU0').value = p.u0;
+    document.getElementById('projU1').value = p.u1;
+  }
+}
+
+/* ================================================================
+   COLLECT PROJECT INFO
+   ================================================================ */
+function collectProjectInfo() {
+  S.project = {
+    name: document.getElementById('projName').value || '未入力',
+    lat: parseFloat(document.getElementById('projLat').value) || 0,
+    lon: parseFloat(document.getElementById('projLon').value) || 0,
+    dcKwp: parseFloat(document.getElementById('projDC').value) || 0,
+    acKw: parseFloat(document.getElementById('projAC').value) || 0,
+    fit: parseFloat(document.getElementById('projFIT').value) || 0,
+    cod: document.getElementById('projCOD').value || '',
+    /* Module specs */
+    moduleName: document.getElementById('modName').value || '',
+    modulePmax: parseFloat(document.getElementById('modPmax').value) || 0,
+    moduleVoc: parseFloat(document.getElementById('modVoc').value) || 0,
+    moduleIsc: parseFloat(document.getElementById('modIsc').value) || 0,
+    moduleVmp: parseFloat(document.getElementById('modVmp').value) || 0,
+    moduleImp: parseFloat(document.getElementById('modImp').value) || 0,
+    alphaIsc: parseFloat(document.getElementById('modAlphaIsc').value) || 0,
+    betaVoc: parseFloat(document.getElementById('modBetaVoc').value) || 0,
+    gamma: parseFloat(document.getElementById('projGamma').value)/100 || -0.0045,
+    moduleLong: parseFloat(document.getElementById('modLong').value) || 0,
+    moduleShort: parseFloat(document.getElementById('modShort').value) || 0,
+    moduleCells: parseInt(document.getElementById('modCells').value) || 0,
+    bifacial: document.getElementById('projBifacial').value === '1',
+    bifaciality: parseFloat(document.getElementById('projBifaciality').value) || 0.70,
+    /* PCS specs */
+    pcsName: document.getElementById('pcsName').value || '',
+    pcsRatedKw: parseFloat(document.getElementById('pcsRatedKw').value) || 0,
+    pcsEff: parseFloat(document.getElementById('pcsEff').value)/100 || 0.965,
+    pcsMpptMin: parseFloat(document.getElementById('pcsMpptMin').value) || 0,
+    pcsMpptMax: parseFloat(document.getElementById('pcsMpptMax').value) || 0,
+    pcsStartV: parseFloat(document.getElementById('pcsStartV').value) || 0,
+    pcsMaxV: parseFloat(document.getElementById('pcsMaxV').value) || 0,
+    pcsMaxI: parseFloat(document.getElementById('pcsMaxI').value) || 0,
+    /* Loss parameters */
+    soiling: parseFloat(document.getElementById('projSoiling').value)/100 || 0.03,
+    mismatch: parseFloat(document.getElementById('projMismatch').value)/100 || 0.02,
+    wiringDC: parseFloat(document.getElementById('projWiringDC').value)/100 || 0.015,
+    wiringAC: parseFloat(document.getElementById('projWiringAC').value)/100 || 0.005,
+    transformer: parseFloat(document.getElementById('projTransformer').value)/100 || 0.01,
+    unavailability: parseFloat(document.getElementById('projUnavail').value)/100 || 0.02,
+    plantConsumption: parseFloat(document.getElementById('projPlantConsumption').value)/100 || 0,
+    albedo: parseFloat(document.getElementById('projAlbedo').value) || 0.20,
+    lid: parseFloat(document.getElementById('projLID').value)/100 || 0.025,
+    degRate: parseFloat(document.getElementById('projDegRate').value)/100 || 0.007,
+    u0: parseFloat(document.getElementById('projU0').value) || 25.0,
+    u1: parseFloat(document.getElementById('projU1').value) || 6.84,
+    rearStructLoss: parseFloat(document.getElementById('projRearStructLoss').value)/100 || 0.10,
+    rearMismatch: parseFloat(document.getElementById('projRearMismatch').value)/100 || 0.10,
+    /* Array config */
+    rowPitch: parseFloat(document.getElementById('projRowPitch').value) || 0,
+    collectorWidth: parseFloat(document.getElementById('projCollectorWidth').value) || 0,
+    groundClearance: parseFloat(document.getElementById('projGroundClearance').value) || 0.5,
+    shadeDistance: parseFloat(document.getElementById('shadeDistance').value) || 5,
+    shadeDiffuseFactor: parseFloat(document.getElementById('shadeDiffuseFactor').value) || 0.5,
+    arrays: getArrayConfig()
+  };
+}
+
+function getArrayConfig() {
+  const arrays = [];
+  const f1 = parseFloat(document.getElementById('arr1Frac').value) || 0;
+  if (f1 > 0) arrays.push({tilt:parseFloat(document.getElementById('arr1Tilt').value)||5, azimuth:parseFloat(document.getElementById('arr1Az').value)||180, fraction:f1});
+  const f2 = parseFloat(document.getElementById('arr2Frac').value) || 0;
+  if (f2 > 0) arrays.push({tilt:parseFloat(document.getElementById('arr2Tilt').value)||0, azimuth:parseFloat(document.getElementById('arr2Az').value)||0, fraction:f2});
+  if (!arrays.length) return [{tilt:5,azimuth:180,fraction:1.0}];
+  const total = arrays.reduce((s,a)=>s+a.fraction,0);
+  arrays.forEach(a => a.fraction /= total);
+  return arrays;
+}
+
+/* ================================================================
+   APPLY EQUIPMENT SPECS
+   ================================================================ */
+function applyEquipSpecs() {
+  const sp = S.equipSpecs;
+  /* Module specs */
+  applyModuleSpecs(sp);
+  /* PCS specs */
+  applyPCSSpecs(sp);
+  updateChecklist();
+}
+
+/* ================================================================
+   MODULE / PCS UPLOAD & APPLY
+   ================================================================ */
+async function uploadModuleSpec(event) {
+  const file = event.target.files[0]; if (!file) return;
+  const statusEl = document.getElementById('moduleUploadStatus');
+  statusEl.innerHTML = '<span style="color:var(--neon-cyan)"><span class="loading-spinner"></span> 解析中...</span>';
+  try {
+    const ext = file.name.split('.').pop().toLowerCase();
+    let specs;
+    if (ext === 'pdf') {
+      const pages = await extractPDFText(file, statusEl);
+      specs = parseEquipmentSpecs(pages);
+    } else {
+      const data = await parseCSVOrExcel(file, ext);
+      specs = parseEquipmentSpecsFromTable(data);
+    }
+    Object.assign(S.equipSpecs, specs);
+    applyModuleSpecs(specs);
+    statusEl.innerHTML = '<span style="color:var(--neon-green)">&#10003; ' + file.name + ' から抽出完了</span>';
+  } catch(e) {
+    statusEl.innerHTML = '<span style="color:var(--neon-pink)">エラー: ' + e.message + '</span>';
+  }
+  event.target.value = '';
+}
+
+async function uploadPCSSpec(event) {
+  const file = event.target.files[0]; if (!file) return;
+  const statusEl = document.getElementById('pcsUploadStatus');
+  statusEl.innerHTML = '<span style="color:var(--neon-cyan)"><span class="loading-spinner"></span> 解析中...</span>';
+  try {
+    const ext = file.name.split('.').pop().toLowerCase();
+    let specs;
+    if (ext === 'pdf') {
+      const pages = await extractPDFText(file, statusEl);
+      specs = parsePCSSpecs(pages);
+    } else {
+      const data = await parseCSVOrExcel(file, ext);
+      specs = parsePCSSpecsFromTable(data);
+    }
+    Object.assign(S.equipSpecs, specs);
+    applyPCSSpecs(specs);
+    statusEl.innerHTML = '<span style="color:var(--neon-green)">&#10003; ' + file.name + ' から抽出完了</span>';
+  } catch(e) {
+    statusEl.innerHTML = '<span style="color:var(--neon-pink)">エラー: ' + e.message + '</span>';
+  }
+  event.target.value = '';
+}
+
+function applyModuleSpecs(sp) {
+  if (sp.moduleName) document.getElementById('modName').value = sp.moduleName;
+  if (sp.modulePmax) document.getElementById('modPmax').value = sp.modulePmax;
+  if (sp.moduleVoc) document.getElementById('modVoc').value = sp.moduleVoc;
+  if (sp.moduleIsc) document.getElementById('modIsc').value = sp.moduleIsc;
+  if (sp.moduleVmp) document.getElementById('modVmp').value = sp.moduleVmp;
+  if (sp.moduleImp) document.getElementById('modImp').value = sp.moduleImp;
+  if (sp.alphaIsc) document.getElementById('modAlphaIsc').value = sp.alphaIsc;
+  if (sp.betaVoc) document.getElementById('modBetaVoc').value = sp.betaVoc;
+  if (sp.gamma) document.getElementById('projGamma').value = (sp.gamma * 100).toFixed(2);
+  if (sp.moduleLong) document.getElementById('modLong').value = Math.round(sp.moduleLong * 1000);
+  if (sp.moduleShort) document.getElementById('modShort').value = Math.round(sp.moduleShort * 1000);
+  if (sp.moduleCells) document.getElementById('modCells').value = sp.moduleCells;
+  if (sp.moduleShort) {
+    const cw = (sp.moduleShort * 2).toFixed(2);
+    if (!document.getElementById('projCollectorWidth').value) {
+      document.getElementById('projCollectorWidth').value = cw;
+    }
+  }
+  updateChecklist();
+}
+
+function applyPCSSpecs(sp) {
+  if (sp.pcsName) document.getElementById('pcsName').value = sp.pcsName;
+  if (sp.pcsRatedKw) { document.getElementById('pcsRatedKw').value = sp.pcsRatedKw; document.getElementById('projAC').value = sp.pcsRatedKw; }
+  if (sp.pcsEfficiency) document.getElementById('pcsEff').value = (sp.pcsEfficiency * 100).toFixed(1);
+  if (sp.pcsMpptMin) document.getElementById('pcsMpptMin').value = sp.pcsMpptMin;
+  if (sp.pcsMpptMax) document.getElementById('pcsMpptMax').value = sp.pcsMpptMax;
+  if (sp.pcsStartV) document.getElementById('pcsStartV').value = sp.pcsStartV;
+  if (sp.pcsMaxV) document.getElementById('pcsMaxV').value = sp.pcsMaxV;
+  if (sp.pcsMaxI) document.getElementById('pcsMaxI').value = sp.pcsMaxI;
+  updateChecklist();
+}
+
+/* ================================================================
+   PCS SPEC PARSERS
+   ================================================================ */
+function parsePCSSpecs(pages) {
+  const text = pages.map(p=>p.text).join('\n');
+  const specs = {};
+  const pcsNameM = text.match(/(?:型[式番名]|モデル|Model|品名|製品名)[:\s=]*([A-Za-z0-9\-_]+(?:[A-Za-z0-9\-_\s]*[A-Za-z0-9\-_])?)/i);
+  if (pcsNameM) specs.pcsName = pcsNameM[1].trim();
+  const pcsP = text.match(/(?:定格容量|Rated\s+(?:Power|Capacity)|定格出力|最大出力)[:\s=]*(\d+\.?\d*)\s*[kK][WW]/i);
+  if (pcsP) specs.pcsRatedKw = parseFloat(pcsP[1]);
+  const pcsEff = text.match(/(?:最大変換効率|変換効率|Conversion\s+Efficiency|Maximum\s+Efficiency|最大効率)[:\s=]*(\d+\.?\d*)\s*[%%]/i);
+  if (pcsEff) specs.pcsEfficiency = parseFloat(pcsEff[1]) / 100;
+  const mpptM = text.match(/(?:MPPT.*?範囲|MPPT.*?[Rr]ange|動作電圧範囲)[:\s=]*(\d+\.?\d*)\s*[-~\u301C]\s*(\d+\.?\d*)\s*[VV]/i);
+  if (mpptM) { specs.pcsMpptMin = parseFloat(mpptM[1]); specs.pcsMpptMax = parseFloat(mpptM[2]); }
+  if (!mpptM) {
+    const mpptMin = text.match(/(?:MPPT.*?下限|最低.*?MPPT|MPPT.*?[Mm]in)[:\s=]*(\d+\.?\d*)\s*[VV]/i);
+    const mpptMax = text.match(/(?:MPPT.*?上限|最高.*?MPPT|MPPT.*?[Mm]ax)[:\s=]*(\d+\.?\d*)\s*[VV]/i);
+    if (mpptMin) specs.pcsMpptMin = parseFloat(mpptMin[1]);
+    if (mpptMax) specs.pcsMpptMax = parseFloat(mpptMax[1]);
+  }
+  const startV = text.match(/(?:起動電圧|Start.*?[Vv]oltage|始動電圧)[:\s=]*(\d+\.?\d*)\s*[VV]/i);
+  if (startV) specs.pcsStartV = parseFloat(startV[1]);
+  const maxV = text.match(/(?:最大入力電圧|Max.*?Input.*?[Vv]oltage|最大.*?DC.*?電圧|最大直流電圧)[:\s=]*(\d+\.?\d*)\s*[VV]/i);
+  if (maxV) specs.pcsMaxV = parseFloat(maxV[1]);
+  const maxI = text.match(/(?:最大入力電流|Max.*?Input.*?[Cc]urrent|最大.*?DC.*?電流|最大直流電流)[:\s=]*(\d+\.?\d*)\s*[AA]/i);
+  if (maxI) specs.pcsMaxI = parseFloat(maxI[1]);
+  return specs;
+}
+
+function parsePCSSpecsFromTable(data) {
+  const specs = {};
+  for (const row of data) {
+    const joined = Object.values(row).map(String).join(' ');
+    const pcsP = joined.match(/(?:定格容量|定格出力|Rated.*Power)[^\d]*(\d+\.?\d*)\s*[kK]/i);
+    if (pcsP) specs.pcsRatedKw = parseFloat(pcsP[1]);
+    const eff = joined.match(/(?:変換効率|効率|Efficiency)[^\d]*(\d+\.?\d*)\s*%/i);
+    if (eff) specs.pcsEfficiency = parseFloat(eff[1]) / 100;
+    const mpptR = joined.match(/MPPT[^\d]*(\d+\.?\d*)\s*[-~]\s*(\d+\.?\d*)/i);
+    if (mpptR) { specs.pcsMpptMin = parseFloat(mpptR[1]); specs.pcsMpptMax = parseFloat(mpptR[2]); }
+    const startV = joined.match(/(?:起動電圧|始動電圧)[^\d]*(\d+\.?\d*)/i);
+    if (startV) specs.pcsStartV = parseFloat(startV[1]);
+    const maxV = joined.match(/(?:最大入力電圧|最大DC電圧|最大直流電圧)[^\d]*(\d+\.?\d*)/i);
+    if (maxV) specs.pcsMaxV = parseFloat(maxV[1]);
+    const maxI = joined.match(/(?:最大入力電流|最大DC電流)[^\d]*(\d+\.?\d*)/i);
+    if (maxI) specs.pcsMaxI = parseFloat(maxI[1]);
+  }
+  return specs;
+}
+
+/* ================================================================
+   CHECKLIST UPDATE
+   ================================================================ */
+function updateChecklist() {
+  const el = document.getElementById('infoChecklist');
+  if (!el) return;
+  const sp = S.equipSpecs;
+  const checks = [
+    { name:'モジュール型式', ok: !!document.getElementById('modName').value || !!sp.moduleName },
+    { name:'モジュール Pmax / Voc / Isc', ok: !!document.getElementById('modPmax').value || !!sp.modulePmax },
+    { name:'温度係数 γ_Pmax', ok: !!document.getElementById('projGamma').value },
+    { name:'PCS型式・定格出力', ok: !!document.getElementById('pcsRatedKw').value || !!sp.pcsRatedKw },
+    { name:'PCS変換効率', ok: !!document.getElementById('pcsEff').value || !!sp.pcsEfficiency },
+    { name:'PCS MPPT電圧範囲・起動電圧', ok: !!document.getElementById('pcsMpptMin').value || !!sp.pcsMpptMin },
+    { name:'O&Mレポート (発電実績)', ok: S.omData.length > 0 }
+  ];
+  let html = '';
+  for (const c of checks) {
+    const icon = c.ok ? '<span style="color:var(--neon-green)">&#10003;</span>' : '<span style="color:var(--neon-yellow)">&#9675;</span>';
+    const status = c.ok ? '<span style="color:var(--neon-green);font-size:11px">取得済み</span>' : '<span style="color:var(--text-muted);font-size:11px">未取得</span>';
+    html += '<div class="check-item"><div class="check-icon">' + icon + '</div><div class="check-label">' + c.name + '</div><div class="check-status">' + status + '</div></div>';
+  }
+  el.innerHTML = html;
+}
+
+/* ================================================================
+   PDF PARSER (pdfjs-dist + Tesseract OCR)
+   ================================================================ */
+let pdfjsLib = null;
+
+async function initPDFJS() {
+  if (pdfjsLib) return;
+  if (window.pdfjsLib) {
+    pdfjsLib = window.pdfjsLib;
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+    return;
+  }
+  try {
+    const mod = await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js');
+    pdfjsLib = mod.default || mod;
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+  } catch(e) {
+    console.warn('pdfjs-dist import failed:', e);
+  }
+}
+
+let tesseractWorker = null;
+async function initOCR() {
+  if (tesseractWorker) return;
+  if (!window.Tesseract) { console.warn('Tesseract.js not loaded'); return; }
+  tesseractWorker = await Tesseract.createWorker('jpn', 1, {
+    logger: m => { /* suppress */ }
+  });
+}
+
+async function ocrPage(pdfDoc, pageNum) {
+  const page = await pdfDoc.getPage(pageNum);
+  const viewport = page.getViewport({scale: 2.0});
+  const canvas = document.createElement('canvas');
+  canvas.width = viewport.width;
+  canvas.height = viewport.height;
+  const ctx = canvas.getContext('2d');
+  await page.render({canvasContext:ctx, viewport}).promise;
+  await initOCR();
+  if (!tesseractWorker) return '';
+  const {data:{text}} = await tesseractWorker.recognize(canvas);
+  canvas.width = 0; canvas.height = 0;
+  return text || '';
+}
+
+async function extractPDFText(file, statusEl) {
+  await initPDFJS();
+  if (!pdfjsLib) throw new Error('PDF.js load failed. Please reload the page.');
+  const buf = await file.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({data:buf}).promise;
+  const pages = [];
+  const total = pdf.numPages;
+  let ocrCount = 0;
+  for (let i = 1; i <= total; i++) {
+    if (statusEl) {
+      const pct = Math.round(i/total*100);
+      statusEl.innerHTML = '<span style="color:var(--neon-cyan)"><span class="loading-spinner"></span> ' + file.name + ': ' + i + '/' + total + ' (' + pct + '%)' + (ocrCount?' [OCR:'+ocrCount+']':'') + '</span><div class="upload-progress"><div class="progress-bar"><div class="progress-bar-fill" style="width:' + pct + '%"></div></div></div>';
+    }
+    const page = await pdf.getPage(i);
+    const tc = await page.getTextContent();
+    const items = tc.items.map(it => ({
+      str: it.str, x: it.transform[4], y: it.transform[5],
+      w: it.width, h: it.height, font: it.fontName
+    }));
+    let text = items.map(it=>it.str).join(' ').trim();
+    if (text.length < 10 && window.Tesseract) {
+      ocrCount++;
+      if (statusEl) {
+        statusEl.innerHTML = '<span style="color:var(--neon-yellow)"><span class="loading-spinner"></span> ' + file.name + ': ' + i + '/' + total + ' OCR...</span><div class="upload-progress"><div class="progress-bar"><div class="progress-bar-fill" style="width:' + Math.round(i/total*100) + '%"></div></div></div>';
+      }
+      text = await ocrPage(pdf, i);
+    }
+    pages.push({pageNum:i, items, text, ocr: text.length < 10 && ocrCount > 0});
+  }
+  return pages;
+}
+
+/* ================================================================
+   CSV / EXCEL PARSER
+   ================================================================ */
+function parseCSVOrExcel(file, ext) {
+  return new Promise((resolve, reject) => {
+    if (ext === 'csv') {
+      Papa.parse(file, {header:true, skipEmptyLines:true, complete:r=>resolve(r.data), error:e=>reject(e)});
+    } else {
+      const reader = new FileReader();
+      reader.onload = e => {
+        const wb = XLSX.read(e.target.result, {type:'array'});
+        resolve(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]));
+      };
+      reader.onerror = () => reject(new Error('File read error'));
+      reader.readAsArrayBuffer(file);
+    }
+  });
+}
+
+/* ================================================================
+   COLUMN MAPPING HELPERS
+   ================================================================ */
+function mapCol(headers, candidates) {
+  for (const c of candidates) {
+    const found = headers.find(h => h.toLowerCase().replace(/[_\s]/g,'') === c.toLowerCase().replace(/[_\s]/g,''));
+    if (found) return found;
+  }
+  return headers[0];
+}
+
+function mapColOptional(headers, candidates) {
+  for (const c of candidates) {
+    const found = headers.find(h => h.toLowerCase().replace(/[_\s]/g,'').includes(c.toLowerCase().replace(/[_\s]/g,'')));
+    if (found) return found;
+  }
+  return null;
+}
+
+/* ================================================================
+   EQUIPMENT SPEC PARSER
+   ================================================================ */
+function parseEquipmentSpecs(pages) {
+  const text = pages.map(p=>p.text).join('\n');
+  const specs = {};
+
+  const pmaxM = text.match(/(?:Pmax|最大出力|定格出力|Maximum\s+Power)[:\s=]*(\d+\.?\d*)\s*[WW]/i);
+  if (pmaxM) specs.modulePmax = parseFloat(pmaxM[1]);
+  const vocM = text.match(/(?:Voc|開放電圧)[:\s=]*(\d+\.?\d*)\s*[VV]/i);
+  if (vocM) specs.moduleVoc = parseFloat(vocM[1]);
+  const iscM = text.match(/(?:Isc|短絡電流)[:\s=]*(\d+\.?\d*)\s*[AA]/i);
+  if (iscM) specs.moduleIsc = parseFloat(iscM[1]);
+  const vmpM = text.match(/(?:Vmp|Vmpp|最大出力動作電圧|最適動作電圧)[:\s=]*(\d+\.?\d*)\s*[VV]/i);
+  if (vmpM) specs.moduleVmp = parseFloat(vmpM[1]);
+  const impM = text.match(/(?:Imp|Impp|最大出力動作電流|最適動作電流)[:\s=]*(\d+\.?\d*)\s*[AA]/i);
+  if (impM) specs.moduleImp = parseFloat(impM[1]);
+  const alphaM = text.match(/(?:\u03B1|alpha|Isc温度係数|短絡電流温度係数)[:\s=]*[+]?\s*(\d+\.?\d*)\s*[%%]/i);
+  if (alphaM) specs.alphaIsc = parseFloat(alphaM[1]);
+  const betaM = text.match(/(?:\u03B2|beta|Voc温度係数|開放電圧温度係数)[:\s=]*[-\u2212]?\s*(\d+\.?\d*)\s*[%%]/i);
+  if (betaM) specs.betaVoc = -parseFloat(betaM[1]);
+  const cellsM = text.match(/(?:セル数|Cell.*?Number|Number.*?Cell|Cells)[:\s=]*(\d+)/i);
+  if (cellsM) specs.moduleCells = parseInt(cellsM[1]);
+  const gammaM = text.match(/(?:温度係数|Pmax温度係数|γ|Temperature\s+Coefficient)[:\s=]*[-\u2212]?\s*(\d+\.?\d*)\s*[%%]/i);
+  if (gammaM) specs.gamma = -parseFloat(gammaM[1]) / 100;
+
+  const dimM = text.match(/(?:外形寸法|モジュール寸法|Module\s+Dimensions?|サイズ)[:\s=]*(\d{3,4})\s*[×xX\u00D7]\s*(\d{3,4})\s*[×xX\u00D7]?\s*(\d{2,4})?\s*(?:mm|MM)/i);
+  if (dimM) {
+    const d1 = parseInt(dimM[1]), d2 = parseInt(dimM[2]);
+    specs.moduleLong = Math.max(d1,d2) / 1000;
+    specs.moduleShort = Math.min(d1,d2) / 1000;
+  }
+  const lenM = text.match(/(?:長さ|length)[:\s=]*(\d{3,4})\s*(?:mm|MM)/i);
+  const widM = text.match(/(?:幅|width)[:\s=]*(\d{3,4})\s*(?:mm|MM)/i);
+  if (lenM && !specs.moduleLong) specs.moduleLong = parseInt(lenM[1]) / 1000;
+  if (widM && !specs.moduleShort) specs.moduleShort = parseInt(widM[1]) / 1000;
+
+  const modNameM = text.match(/(?:型[式番名]|モデル|Model|品名|製品名)[:\s=]*([A-Za-z0-9\-_]+(?:[A-Za-z0-9\-_\s]*[A-Za-z0-9\-_])?)/i);
+  if (modNameM) specs.moduleName = modNameM[1].trim();
+
+  const pcsP = text.match(/(?:定格容量|Rated\s+(?:Power|Capacity)|定格出力)[:\s=]*(\d+\.?\d*)\s*[kK][WW]/i);
+  if (pcsP) specs.pcsRatedKw = parseFloat(pcsP[1]);
+  const pcsEff = text.match(/(?:変換効率|Conversion\s+Efficiency|最大効率)[:\s=]*(\d+\.?\d*)\s*[%%]/i);
+  if (pcsEff) specs.pcsEfficiency = parseFloat(pcsEff[1]) / 100;
+  const pcsNameM = text.match(/(?:パワーコンディショナ|パワコン|PCS|インバータ).*?(?:型[式番名]|モデル|Model)[:\s=]*([A-Za-z0-9\-_]+(?:[A-Za-z0-9\-_\s]*[A-Za-z0-9\-_])?)/i);
+  if (pcsNameM) specs.pcsName = pcsNameM[1].trim();
+
+  return specs;
+}
+
+/* ================================================================
+   OM REPORT PARSER (PDF)
+   ================================================================ */
+function parseOMReportPDF(pages) {
+  const data = [];
+  for (const page of pages) {
+    const rows = {};
+    page.items.forEach(it => {
+      const y = Math.round(it.y / 4) * 4;
+      if (!rows[y]) rows[y] = [];
+      rows[y].push(it);
+    });
+    const sorted = Object.entries(rows)
+      .sort((a,b) => parseFloat(b[0]) - parseFloat(a[0]))
+      .map(([_,items]) => items.sort((a,b)=>a.x-b.x).map(i=>i.str.trim()).filter(Boolean));
+
+    for (const row of sorted) {
+      const joined = row.join(' ');
+      const dateM = joined.match(/(\d{4})[年\-\/](\d{1,2})/);
+      if (!dateM) continue;
+      const nums = joined.match(/[\d,]+\.?\d*/g) || [];
+      const cleanNums = nums.map(n => parseFloat(n.replace(/,/g,''))).filter(n => !isNaN(n));
+      if (cleanNums.length >= 2) {
+        const entry = {date:dateM[1]+'-'+dateM[2].padStart(2,'0'), generation:0, ghi:0, pr:0, availability:0, faults:0};
+        const sorted2 = [...cleanNums].sort((a,b)=>b-a);
+        entry.generation = sorted2.find(n => n > 1000) || 0;
+        for (const n of cleanNums) {
+          if (n >= 50 && n <= 100 && !entry.pr) { entry.pr = n; continue; }
+          if (n >= 90 && n <= 100 && entry.pr) { entry.availability = n; continue; }
+        }
+        if (entry.generation > 0) data.push(entry);
+      }
+    }
+  }
+  const unique = {};
+  data.forEach(d => { unique[d.date] = d; });
+  return Object.values(unique).sort((a,b) => a.date.localeCompare(b.date));
+}
+
+/* ================================================================
+   OM DATA PARSER (CSV / EXCEL)
+   ================================================================ */
+function parseOMData(raw) {
+  if (!raw || !raw.length) return [];
+  const h = Object.keys(raw[0]);
+  const cDate = mapCol(h,['年月','date','year_month','月','month','期間']);
+  const cGen = mapCol(h,['発電量','generation','energy','発電量(kWh)','power']);
+  const cGHI = mapCol(h,['日射量','irradiance','ghi','日射量(kWh/m2)','poa']);
+  const cPR = mapCol(h,['pr','performance_ratio','PR','PR(%)']);
+  const cAvail = mapCol(h,['稼働率','availability','稼働率(%)']);
+  const cFault = mapCol(h,['故障','faults','failures','故障件数']);
+  return raw.map((r,i) => ({
+    date: r[cDate] || 'M'+(i+1),
+    generation: parseFloat(r[cGen]) || 0,
+    ghi: cGHI ? parseFloat(r[cGHI]) || 0 : 0,
+    pr: cPR ? parseFloat(r[cPR]) || 0 : 0,
+    availability: cAvail ? parseFloat(r[cAvail]) || 0 : 0,
+    faults: cFault ? parseInt(r[cFault]) || 0 : 0
+  })).filter(d => d.generation > 0 || d.pr > 0);
+}
+
+/* ================================================================
+   DOCUMENT CLASSIFICATION (simplified: equipment / om only)
+   ================================================================ */
+function classifyDocument(text) {
+  let eqScore = 0, omScore = 0;
+  if (/モジュール.*仕様|PCS.*仕様|パワーコンディショナ|太陽電池モジュール/.test(text)) eqScore += 5;
+  if (/Pmax|Voc|Isc|温度係数|変換効率|定格容量.*kW/.test(text)) eqScore += 3;
+  if (/STC|公称.*出力|NOCT/.test(text)) eqScore += 2;
+  if (/発電量|発電実績|月次.*報告|kWh|MWh|PR/.test(text)) omScore += 5;
+  if (/日射量|稼働率|故障|アラーム/.test(text)) omScore += 3;
+  if (/\d{4}[年\/]\d{1,2}[月\/]/.test(text)) omScore += 1;
+  if (eqScore > omScore && eqScore >= 3) return 'equipment';
+  if (omScore > eqScore && omScore >= 3) return 'om';
+  return null;
+}
+
+/* ================================================================
+   FILE MANAGEMENT
+   ================================================================ */
+function formatFileSize(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024*1024) return (bytes/1024).toFixed(1) + ' KB';
+  return (bytes/(1024*1024)).toFixed(1) + ' MB';
+}
+
+function renderFileList(type) {
+  const listEl = document.getElementById(type+'Files');
+  if (!listEl) return;
+  const files = S.uploadedFiles[type];
+  if (!files.length) { listEl.innerHTML = ''; return; }
+  const itemsHtml = files.map((f,i) =>
+    '<div class="file-item" id="fi_'+type+'_'+i+'"><input type="checkbox" id="fchk_'+type+'_'+i+'" onchange="updateFileSelection(\''+type+'\')"><label for="fchk_'+type+'_'+i+'" class="fname" title="'+f.name+'">'+f.name+'</label><span class="fsize">'+formatFileSize(f.size)+'</span></div>'
+  ).join('');
+  const actionsHtml = '<div class="file-list-actions"><button onclick="removeSelectedFiles(\''+type+'\')" id="btnRemove_'+type+'" disabled>選択したファイルを削除</button><span class="sel-count" id="selCount_'+type+'"></span></div>';
+  listEl.innerHTML = itemsHtml + actionsHtml;
+}
+
+function updateFileSelection(type) {
+  const files = S.uploadedFiles[type];
+  let count = 0;
+  for (let i = 0; i < files.length; i++) {
+    const chk = document.getElementById('fchk_'+type+'_'+i);
+    const item = document.getElementById('fi_'+type+'_'+i);
+    if (chk && chk.checked) { count++; item.classList.add('selected'); }
+    else if (item) { item.classList.remove('selected'); }
+  }
+  const btn = document.getElementById('btnRemove_'+type);
+  const countEl = document.getElementById('selCount_'+type);
+  if (btn) btn.disabled = count === 0;
+  if (countEl) countEl.textContent = count > 0 ? count + '件選択中' : '';
+}
+
+function removeSelectedFiles(type) {
+  const files = S.uploadedFiles[type];
+  const toRemove = [];
+  for (let i = 0; i < files.length; i++) {
+    const chk = document.getElementById('fchk_'+type+'_'+i);
+    if (chk && chk.checked) toRemove.push(i);
+  }
+  if (!toRemove.length) return;
+  const names = toRemove.map(i => files[i].name).join(', ');
+  if (!confirm('以下の'+toRemove.length+'ファイルを削除しますか？\n'+names)) return;
+  for (let i = toRemove.length - 1; i >= 0; i--) {
+    files.splice(toRemove[i], 1);
+  }
+  rebuildDataFromFiles(type);
+  renderFileList(type);
+  const n = files.length;
+  const statusEl = document.getElementById(type+'Status');
+  statusEl.innerHTML = n ? '<span style="color:var(--neon-green)">'+n+'ファイル読込済み</span>' : '';
+}
+
+function rebuildDataFromFiles(type) {
+  if (type === 'om') {
+    S.omData = S.uploadedFiles.om.flatMap(f => f.parsedData || []);
+    analyzeOMData();
+  } else if (type === 'equipment') {
+    S.equipSpecs = {};
+    S.uploadedFiles.equipment.forEach(f => Object.assign(S.equipSpecs, f.parsedData || {}));
+    applyEquipSpecs();
+  }
+  updateChecklist();
+}
+
+/* ================================================================
+   SMART UPLOAD HANDLER
+   ================================================================ */
+async function handleSmartDrop(event) {
+  const files = Array.from(event.dataTransfer.files);
+  if (!files.length) return;
+  await processSmartFiles(files);
+}
+
+async function handleSmartUpload(event) {
+  const files = Array.from(event.target.files);
+  if (!files.length) return;
+  await processSmartFiles(files);
+  event.target.value = '';
+}
+
+async function processSmartFiles(files) {
+  const statusEl = document.getElementById('smartStatus');
+  const total = files.length;
+  const classified = { equipment:[], om:[], unknown:[] };
+  let processed = 0;
+
+  for (const file of files) {
+    processed++;
+    statusEl.innerHTML = '<span style="color:var(--neon-cyan)"><span class="loading-spinner"></span> 分類中: ' + file.name + ' (' + processed + '/' + total + ')</span>';
+    const ext = file.name.split('.').pop().toLowerCase();
+    let type = null;
+    try {
+      if (ext === 'pdf') {
+        const pages = await extractPDFText(file, statusEl);
+        const text = pages.map(p => p.text).join(' ');
+        type = classifyDocument(text);
+        if (type) file._pages = pages;
+      } else {
+        const data = await parseCSVOrExcel(file, ext);
+        const text = data.slice(0,20).map(r => Object.values(r).join(' ')).join(' ');
+        type = classifyDocument(text);
+        if (type) file._tableData = data;
+      }
+    } catch(e) { console.error('Smart classify error:', file.name, e); }
+    if (type) classified[type].push(file);
+    else classified.unknown.push(file);
+  }
+
+  const results = [];
+  for (const [type, typeFiles] of Object.entries(classified)) {
+    if (type === 'unknown' || !typeFiles.length) continue;
+    const typeNames = { equipment:'機器仕様', om:'O&Mデータ' };
+    for (const file of typeFiles) {
+      statusEl.innerHTML = '<span style="color:var(--neon-cyan)"><span class="loading-spinner"></span> ' + typeNames[type] + 'として処理中: ' + file.name + '</span>';
+      try {
+        await processSingleFileFromCache(file, type);
+      } catch(e) { console.error(file.name + ' (' + type + '):', e); }
+    }
+    results.push(typeNames[type] + ': ' + typeFiles.length + '件');
+    if (type === 'equipment') { applyEquipSpecs(); }
+    else if (type === 'om') { analyzeOMData(); }
+    const tStatusEl = document.getElementById(type+'Status');
+    if (tStatusEl) tStatusEl.innerHTML = '<span style="color:var(--neon-green)">' + S.uploadedFiles[type].length + 'ファイル読込済み</span>';
+    renderFileList(type);
+  }
+
+  let msg = '<span style="color:var(--neon-green)">' + results.join(' / ') + '</span>';
+  if (classified.unknown.length) {
+    msg += '<br><span style="color:var(--neon-yellow)">分類できなかったファイル: ' + classified.unknown.map(f=>f.name).join(', ') + '</span>';
+  }
+  if (!results.length && !classified.unknown.length) {
+    msg = '<span style="color:var(--text-muted)">処理するファイルがありません</span>';
+  }
+  statusEl.innerHTML = msg;
+  updateChecklist();
+}
+
+async function processSingleFileFromCache(file, type) {
+  let parsedData = null;
+  if (type === 'equipment') {
+    if (file._pages) parsedData = parseEquipmentSpecs(file._pages);
+    else if (file._tableData) parsedData = parseEquipmentSpecsFromTable(file._tableData);
+    else { await processSingleFile(file, type); return; }
+    Object.assign(S.equipSpecs, parsedData);
+  } else if (type === 'om') {
+    if (file._pages) {
+      parsedData = parseOMReportPDF(file._pages);
+      S.omData = S.omData.concat(parsedData);
+      S.omRawTexts.push({name: file.name, text: file._pages.map(p => p.text || p.items.map(i=>i.str).join(' ')).join('\n')});
+    }
+    else if (file._tableData) {
+      parsedData = parseOMData(file._tableData);
+      S.omData = S.omData.concat(parsedData);
+      S.omRawTexts.push({name: file.name, text: file._tableData.map(r => Object.values(r).join(' ')).join('\n')});
+    }
+    else { await processSingleFile(file, type); return; }
+  }
+  const fileEntry = { name: file.name, size: file.size, parsedData };
+  S.uploadedFiles[type].push(fileEntry);
+}
+
+async function processSingleFile(file, type) {
+  const ext = file.name.split('.').pop().toLowerCase();
+  let parsedData = null;
+  if (ext === 'pdf') {
+    const pages = await extractPDFText(file, null);
+    if (type === 'equipment') { parsedData = parseEquipmentSpecs(pages); Object.assign(S.equipSpecs, parsedData); }
+    else if (type === 'om') {
+      parsedData = parseOMReportPDF(pages); S.omData = S.omData.concat(parsedData);
+      S.omRawTexts.push({name: file.name, text: pages.map(p => p.text || p.items.map(i=>i.str).join(' ')).join('\n')});
+    }
+  } else {
+    const data = await parseCSVOrExcel(file, ext);
+    if (type === 'equipment') { parsedData = parseEquipmentSpecsFromTable(data); Object.assign(S.equipSpecs, parsedData); }
+    else if (type === 'om') {
+      parsedData = parseOMData(data); S.omData = S.omData.concat(parsedData);
+      S.omRawTexts.push({name: file.name, text: data.map(r => Object.values(r).join(' ')).join('\n')});
+    }
+  }
+  const fileEntry = { name: file.name, size: file.size, parsedData };
+  S.uploadedFiles[type].push(fileEntry);
+}
+
+function parseEquipmentSpecsFromTable(data) {
+  const specs = {};
+  for (const row of data) {
+    const vals = Object.values(row).map(String);
+    const joined = vals.join(' ');
+    const pmaxM = joined.match(/(?:Pmax|最大出力|定格出力|モジュール出力)[^\d]*(\d+\.?\d*)/i);
+    if (pmaxM) specs.modulePmax = parseFloat(pmaxM[1]);
+    const gammaM = joined.match(/(?:温度係数|γ|gamma)[^\d]*[-\u2212]?(\d+\.?\d*)/i);
+    if (gammaM) specs.gamma = -parseFloat(gammaM[1]) / 100;
+    const pcsM = joined.match(/(?:PCS.*容量|定格容量|パワコン)[^\d]*(\d+\.?\d*)\s*[kK]/i);
+    if (pcsM) specs.pcsRatedKw = parseFloat(pcsM[1]);
+    const effM = joined.match(/(?:変換効率|PCS効率|最大効率)[^\d]*(\d+\.?\d*)\s*%/i);
+    if (effM) specs.pcsEfficiency = parseFloat(effM[1]) / 100;
+    const vocM = joined.match(/(?:Voc|開放電圧)[^\d]*(\d+\.?\d*)/i);
+    if (vocM) specs.moduleVoc = parseFloat(vocM[1]);
+    const iscM = joined.match(/(?:Isc|短絡電流)[^\d]*(\d+\.?\d*)/i);
+    if (iscM) specs.moduleIsc = parseFloat(iscM[1]);
+    const vmpM = joined.match(/(?:Vmp|Vmpp|最大出力動作電圧)[^\d]*(\d+\.?\d*)/i);
+    if (vmpM) specs.moduleVmp = parseFloat(vmpM[1]);
+    const impM = joined.match(/(?:Imp|Impp|最大出力動作電流)[^\d]*(\d+\.?\d*)/i);
+    if (impM) specs.moduleImp = parseFloat(impM[1]);
+    const cellsM = joined.match(/(?:セル数|Cells|Cell数)[^\d]*(\d+)/i);
+    if (cellsM) specs.moduleCells = parseInt(cellsM[1]);
+    const dimM = joined.match(/(?:外形寸法|モジュール寸法|サイズ)[^\d]*(\d{3,4})\s*[×xX]\s*(\d{3,4})/i);
+    if (dimM) { const d1=parseInt(dimM[1]),d2=parseInt(dimM[2]); specs.moduleLong=Math.max(d1,d2)/1000; specs.moduleShort=Math.min(d1,d2)/1000; }
+  }
+  if (data.length) {
+    const h = Object.keys(data[0]);
+    const cPmax = mapCol(h, ['Pmax','最大出力','定格出力','モジュール出力']);
+    const cGamma = mapCol(h, ['温度係数','gamma','γ']);
+    const cEff = mapCol(h, ['変換効率','PCS効率','効率']);
+    if (data[0][cPmax]) specs.modulePmax = parseFloat(data[0][cPmax]) || specs.modulePmax;
+    if (data[0][cGamma]) { const v = parseFloat(data[0][cGamma]); specs.gamma = v > 0 ? -v/100 : v < -1 ? v/100 : v; }
+    if (data[0][cEff]) { const v = parseFloat(data[0][cEff]); specs.pcsEfficiency = v > 1 ? v/100 : v; }
+  }
+  return specs;
+}
+
+/* ================================================================
+   ANALYZE OM DATA
+   ================================================================ */
+function analyzeOMData() {
+  const data = S.omData;
+  if (!data.length) return;
+  const n = data.length;
+  const totalGen = data.reduce((s,d)=>s+d.generation,0);
+
+  let ewPR = 0;
+  if (data.some(d=>d.pr>0)) {
+    ewPR = data.reduce((s,d)=>s+d.pr*d.generation,0) / (totalGen||1);
+  }
+
+  let degradation = 0;
+  const prData = data.filter(d=>d.pr>0);
+  if (prData.length >= 12) {
+    const xs = prData.map((_,i)=>i), ys = prData.map(d=>d.pr);
+    const xm = xs.reduce((a,b)=>a+b,0)/xs.length, ym = ys.reduce((a,b)=>a+b,0)/ys.length;
+    let num=0,den=0;
+    xs.forEach((x,i)=>{num+=(x-xm)*(ys[i]-ym);den+=(x-xm)*(x-xm)});
+    degradation = den ? -(num/den*12) : 0;
+  }
+
+  const availData = data.filter(d=>d.availability>0);
+  const avgAvail = availData.length ? availData.reduce((s,d)=>s+d.availability,0)/availData.length : 0;
+  const totalFaults = data.reduce((s,d)=>s+d.faults,0);
+  const mtbf = totalFaults>0 ? n/totalFaults : n;
+  const annualGen = n>=12 ? totalGen/(n/12) : totalGen;
+
+  S.kpis = {ewPR,degradation,avgAvail,totalFaults,mtbf,annualGen,totalGen,n};
+
+  S.alerts = [];
+  if (ewPR>0 && ewPR<75) S.alerts.push({level:'red',msg:'PR '+ewPR.toFixed(1)+'% -- Significant deviation from design. Detailed module investigation recommended.'});
+  else if (ewPR>0 && ewPR<80) S.alerts.push({level:'yellow',msg:'PR '+ewPR.toFixed(1)+'% -- Slightly low. Check soiling, shading, wiring losses.'});
+  else if (ewPR>=80) S.alerts.push({level:'green',msg:'PR '+ewPR.toFixed(1)+'% -- Good generation performance.'});
+  if (Math.abs(degradation)>1.0) S.alerts.push({level:'red',msg:'Degradation '+degradation.toFixed(2)+'%/yr -- Exceeds normal range (0.5-0.8%).'});
+  if (avgAvail>0 && avgAvail<95) S.alerts.push({level:'red',msg:'Availability '+avgAvail.toFixed(1)+'% -- Frequent outages.'});
+  else if (avgAvail>0 && avgAvail<97) S.alerts.push({level:'yellow',msg:'Availability '+avgAvail.toFixed(1)+'% -- Room for improvement.'});
+  if (mtbf<6 && totalFaults>0) S.alerts.push({level:'red',msg:'MTBF '+mtbf.toFixed(1)+' months -- Possible recurring faults.'});
+}
+
+/* ================================================================
+   O&M TEXT HEALTH ANALYSIS (Keyword-based)
+   ================================================================ */
+function analyzeOMHealth() {
+  if (!S.omRawTexts.length) return null;
+  const allText = S.omRawTexts.map(t => t.text).join('\n');
+
+  const categories = {
+    electrical: {
+      label: '電気的健全性',
+      keywords: [
+        {word:'PCS停止', severity:3}, {word:'パワコン停止', severity:3}, {word:'パワコン故障', severity:3},
+        {word:'インバータ', severity:1}, {word:'絶縁不良', severity:3}, {word:'絶縁抵抗', severity:2},
+        {word:'地絡', severity:3}, {word:'短絡', severity:3}, {word:'過電圧', severity:2},
+        {word:'過電流', severity:2}, {word:'出力低下', severity:2}, {word:'出力制御', severity:1},
+        {word:'ストリング異常', severity:2}, {word:'ストリング不良', severity:2},
+        {word:'モジュール故障', severity:2}, {word:'モジュール不良', severity:2},
+        {word:'ホットスポット', severity:2}, {word:'バイパスダイオード', severity:2},
+        {word:'接続箱', severity:1}, {word:'ケーブル損傷', severity:2}, {word:'ケーブル断線', severity:3},
+        {word:'コネクタ', severity:1}, {word:'漏電', severity:3}, {word:'感電', severity:3},
+        {word:'発煙', severity:3}, {word:'発火', severity:3}, {word:'焼損', severity:3},
+        {word:'トリップ', severity:2}, {word:'系統異常', severity:2}, {word:'停電', severity:1},
+        {word:'電圧上昇', severity:1}, {word:'力率', severity:1},
+        {word:'PCS交換', severity:2}, {word:'パワコン交換', severity:2}, {word:'モジュール交換', severity:2}
+      ],
+      hits: []
+    },
+    civil: {
+      label: '土木的健全性',
+      keywords: [
+        {word:'侵食', severity:2}, {word:'洗掘', severity:3}, {word:'浸水', severity:3},
+        {word:'冠水', severity:3}, {word:'土砂崩れ', severity:3}, {word:'地盤沈下', severity:3},
+        {word:'法面', severity:1}, {word:'崩壊', severity:3}, {word:'亀裂', severity:2},
+        {word:'陥没', severity:3}, {word:'排水不良', severity:2}, {word:'排水', severity:1},
+        {word:'溢水', severity:2}, {word:'堆積', severity:1}, {word:'土砂', severity:1},
+        {word:'雑草', severity:1}, {word:'除草', severity:1}, {word:'植生', severity:1},
+        {word:'フェンス', severity:1}, {word:'フェンス破損', severity:2},
+        {word:'調整池', severity:1}, {word:'擁壁', severity:1}, {word:'擁壁亀裂', severity:3},
+        {word:'側溝', severity:1}, {word:'側溝詰まり', severity:2},
+        {word:'倒木', severity:2}, {word:'飛来物', severity:2}, {word:'落石', severity:2},
+        {word:'台風', severity:1}, {word:'豪雨', severity:1}, {word:'積雪', severity:1},
+        {word:'凍結', severity:1}, {word:'地震', severity:1}
+      ],
+      hits: []
+    },
+    mechanical: {
+      label: '機械的健全性',
+      keywords: [
+        {word:'架台', severity:1}, {word:'架台破損', severity:3}, {word:'架台変形', severity:3},
+        {word:'架台腐食', severity:2}, {word:'基礎', severity:1}, {word:'基礎破損', severity:3},
+        {word:'杭', severity:1}, {word:'杭抜け', severity:3}, {word:'杭傾斜', severity:3},
+        {word:'ボルト緩み', severity:2}, {word:'ボルト脱落', severity:3}, {word:'ボルト腐食', severity:2},
+        {word:'錆', severity:1}, {word:'腐食', severity:2}, {word:'サビ', severity:1},
+        {word:'変形', severity:2}, {word:'損傷', severity:2}, {word:'損壊', severity:3},
+        {word:'破損', severity:2}, {word:'破断', severity:3}, {word:'割れ', severity:2},
+        {word:'ガラス割れ', severity:2}, {word:'バックシート', severity:2},
+        {word:'剥離', severity:2}, {word:'変色', severity:1}, {word:'黄変', severity:2},
+        {word:'交換', severity:1}, {word:'修理', severity:1}, {word:'修繕', severity:1},
+        {word:'補修', severity:1}, {word:'是正', severity:1}, {word:'対応', severity:1},
+        {word:'故障', severity:2}, {word:'不良', severity:2}, {word:'異常', severity:1},
+        {word:'停止', severity:2}, {word:'トラッキング', severity:1},
+        {word:'モーター', severity:1}, {word:'ファン故障', severity:2}
+      ],
+      hits: []
+    }
+  };
+
+  for (const [catKey, cat] of Object.entries(categories)) {
+    for (const kw of cat.keywords) {
+      const regex = new RegExp(kw.word, 'g');
+      const matches = allText.match(regex);
+      if (matches && matches.length > 0) {
+        cat.hits.push({word: kw.word, count: matches.length, severity: kw.severity});
+      }
+    }
+    cat.hits.sort((a,b) => b.severity - a.severity || b.count - a.count);
+  }
+
+  /* Score each category: 1(good) - 5(critical) */
+  const results = {};
+  for (const [catKey, cat] of Object.entries(categories)) {
+    const totalSevWeight = cat.hits.reduce((s,h) => s + h.severity * h.count, 0);
+    let score = 1;
+    if (totalSevWeight >= 30) score = 5;
+    else if (totalSevWeight >= 20) score = 4;
+    else if (totalSevWeight >= 10) score = 3;
+    else if (totalSevWeight >= 3) score = 2;
+    const labels = ['良好','軽微な懸念','注意','要対応','重大リスク'];
+    const colors = ['green','green','yellow','red','red'];
+    results[catKey] = {
+      label: cat.label,
+      score,
+      scoreLabel: labels[score-1],
+      color: colors[score-1],
+      totalWeight: totalSevWeight,
+      hitCount: cat.hits.reduce((s,h) => s + h.count, 0),
+      hits: cat.hits
+    };
+  }
+  S.omHealthResult = results;
+  return results;
+}
+
+/* ================================================================
+   PV SIMULATOR (Perez Model - Full JS Port)
+   ================================================================ */
+const PVSim = {
+  T_STC: 25.0,
+
+  PEREZ_BINS: [1.000,1.065,1.230,1.500,1.950,2.800,4.500,6.200],
+  PEREZ_COEFFS: [
+    [-0.0083117,0.5877285,-0.0620636,-0.0596012,0.0721249,-0.0220216],
+    [0.1299457,0.6825954,-0.1513752,-0.0189325,0.0659650,-0.0288748],
+    [0.3296958,0.4868735,-0.2210958,0.0554140,-0.0639588,-0.0260542],
+    [0.5682053,0.1874525,-0.2951290,0.1088631,-0.1519229,-0.0139754],
+    [0.8730280,-0.3920403,-0.3616149,0.2255647,-0.4620442,0.0012448],
+    [1.1326077,-1.2367284,-0.4118494,0.2877813,-0.8230357,0.0558225],
+    [1.0601591,-1.5999137,-0.3589221,0.2642124,-1.1272340,0.1310930],
+    [0.6777470,-0.3272588,-0.2504286,0.1561313,-1.3765031,0.2506212]
+  ],
+
+  deg2rad(d) { return d * Math.PI / 180; },
+  rad2deg(r) { return r * 180 / Math.PI; },
+
+  solarPosition(doy, hour, lat, lon) {
+    const B = (doy - 1) * 2 * Math.PI / 365;
+    const EoT = 229.18 * (0.000075 + 0.001868*Math.cos(B) - 0.032077*Math.sin(B)
+      - 0.014615*Math.cos(2*B) - 0.04089*Math.sin(2*B));
+    const decl = 0.006918 - 0.399912*Math.cos(B) + 0.070257*Math.sin(B)
+      - 0.006758*Math.cos(2*B) + 0.000907*Math.sin(2*B)
+      - 0.002697*Math.cos(3*B) + 0.00148*Math.sin(3*B);
+    const solarTime = hour + (EoT + 4 * lon) / 60;
+    const omega = this.deg2rad((solarTime - 12) * 15);
+    const latR = this.deg2rad(lat);
+    const cosZ = Math.sin(latR)*Math.sin(decl) + Math.cos(latR)*Math.cos(decl)*Math.cos(omega);
+    const zenith = Math.acos(Math.max(-1, Math.min(1, cosZ)));
+    const sinAz = -Math.cos(decl)*Math.sin(omega) / Math.sin(zenith || 0.001);
+    const cosAz = (Math.sin(decl) - Math.cos(zenith)*Math.sin(latR)) / (Math.sin(zenith || 0.001)*Math.cos(latR));
+    let azimuth = Math.atan2(Math.max(-1,Math.min(1,sinAz)), Math.max(-1,Math.min(1,cosAz)));
+    azimuth = this.rad2deg(azimuth);
+    if (azimuth < 0) azimuth += 360;
+    return {zenith: this.rad2deg(zenith), azimuth, declination: this.rad2deg(decl), hourAngle: this.rad2deg(omega)};
+  },
+
+  extraRadiation(doy) {
+    const B = 2 * Math.PI * (doy - 1) / 365;
+    return 1367 * (1.00011 + 0.034221*Math.cos(B) + 0.001280*Math.sin(B)
+      + 0.000719*Math.cos(2*B) + 0.000077*Math.sin(2*B));
+  },
+
+  perezPOA(ghi, dhi, dni, zenithDeg, surfTilt, surfAz, solarAz, dniExtra, albedo) {
+    if (ghi <= 0 || zenithDeg >= 90) return 0;
+    const z = this.deg2rad(zenithDeg);
+    const cosZ = Math.cos(z);
+    const sinZ = Math.sin(z);
+
+    const tiltR = this.deg2rad(surfTilt);
+    const cosAOI = Math.cos(tiltR)*cosZ + Math.sin(tiltR)*sinZ
+      * Math.cos(this.deg2rad(solarAz - surfAz));
+    const AOI = Math.acos(Math.max(-1, Math.min(1, cosAOI)));
+
+    const Rb = cosZ > 0.01 ? Math.max(0, cosAOI) / cosZ : 0;
+    const poaBeam = Math.max(0, dni * Math.max(0, cosAOI));
+
+    const am = 1 / (cosZ + 0.50572 * Math.pow(96.07995 - zenithDeg, -1.6364));
+    const delta = dhi * am / (dniExtra || 1367);
+    const epsilon = dhi > 0 ? ((dhi + dni) / dhi + 1.041 * z * z * z) / (1 + 1.041 * z * z * z) : 1;
+
+    let bin = 0;
+    for (let i = this.PEREZ_BINS.length - 1; i >= 0; i--) {
+      if (epsilon >= this.PEREZ_BINS[i]) { bin = i; break; }
+    }
+    const c = this.PEREZ_COEFFS[bin];
+    const F1 = Math.max(0, c[0] + c[1]*delta + c[2]*z);
+    const F2 = c[3] + c[4]*delta + c[5]*z;
+
+    const a = Math.max(0, cosAOI);
+    const b = Math.max(0.087, cosZ);
+
+    const poaSkyDiffuse = dhi * ((1 - F1) * (1 + Math.cos(tiltR))/2 + F1 * a/b + F2 * sinZ);
+
+    const alb = albedo || 0.2;
+    const poaGround = ghi * alb * (1 - Math.cos(tiltR)) / 2;
+
+    return Math.max(0, poaBeam + Math.max(0, poaSkyDiffuse) + poaGround);
+  },
+
+  faimanTemp(poa, tempAir, windSpeed, u0, u1) {
+    const U0 = u0 || 25.0, U1 = u1 || 6.84;
+    return tempAir + poa / (U0 + U1 * (windSpeed || 1));
+  },
+
+  bifacialRear(ghi, dhi, tiltDeg, albedo, bifaciality, pitch, collectorWidth, groundClearance, rearStructLoss, rearMismatch) {
+    if (!bifaciality || ghi <= 0) return 0;
+    const tiltR = tiltDeg * Math.PI / 180;
+
+    const groundReflected = ghi * albedo;
+
+    const rearGroundVF = (1 + Math.cos(tiltR)) / 2;
+
+    const rearSkyVF = (1 - Math.cos(tiltR)) / 2;
+    const rearSkyDiffuse = dhi * rearSkyVF;
+
+    let illuminatedFrac = 1.0;
+    if (pitch > 0 && collectorWidth > 0) {
+      const shadowWidth = collectorWidth * Math.cos(tiltR);
+      illuminatedFrac = Math.max(0.2, 1 - shadowWidth / pitch);
+    }
+
+    let heightFactor = 1.0;
+    if (groundClearance > 0 && collectorWidth > 0) {
+      const avgHeight = groundClearance + collectorWidth * Math.sin(tiltR) / 2;
+      heightFactor = Math.min(1.0, 0.5 + 0.5 * Math.min(avgHeight / 1.5, 1.0));
+    }
+
+    const rearGround = groundReflected * rearGroundVF * illuminatedFrac * heightFactor;
+    const rearTotal = rearGround + rearSkyDiffuse;
+
+    return Math.max(0, rearTotal * bifaciality * (1 - rearStructLoss) * (1 - rearMismatch));
+  },
+
+  async fetchTMY(lat, lon, statusEl) {
+    const cacheKey = 'tmy_' + lat.toFixed(3) + '_' + lon.toFixed(3);
+    const cached = localStorage.getItem(cacheKey);
+    if (cached) {
+      try { return JSON.parse(cached); } catch(e) {}
+    }
+
+    try {
+      const url = 'https://re.jrc.ec.europa.eu/api/v5_3/tmy?lat='+lat+'&lon='+lon+'&outputformat=json';
+      const resp = await fetchRetry(url, 8, statusEl);
+      const json = await resp.json();
+      const hourly = json.outputs.tmy_hourly.map(h => {
+        const ts = h['time(UTC)'];
+        const m = ts.match(/(\d{4})(\d{2})(\d{2}):(\d{2})(\d{2})/);
+        const month = parseInt(m[2]), day = parseInt(m[3]), hour = parseInt(m[4]);
+        const doy = this.dayOfYear(month, day);
+        return {
+          month, day, hour, doy,
+          ghi: h['G(h)'] || 0,
+          dhi: h['Gd(h)'] || 0,
+          dni: h['Gb(n)'] || 0,
+          tempAir: h['T2m'] || 0,
+          windSpeed: h['WS10m'] || 0
+        };
+      });
+      try { localStorage.setItem(cacheKey, JSON.stringify(hourly)); } catch(e) {}
+      return hourly;
+    } catch(err) {
+      console.error('PVGIS fetch failed, generating offline TMY:', err);
+      if (statusEl) statusEl.innerHTML = '<span style="color:var(--neon-yellow)">⚠ PVGIS接続失敗 — オフラインクリアスカイモデルで推定中...</span>';
+      return this.generateOfflineTMY(lat, lon);
+    }
+  },
+
+  generateOfflineTMY(lat, lon) {
+    /* Clear-sky model + typical Japan cloud/temperature profiles */
+    const latR = lat * Math.PI / 180;
+    /* Monthly clearness index Kt (typical Japan, latitude-adjusted) */
+    const ktBase = [0.42,0.43,0.44,0.46,0.45,0.38,0.43,0.48,0.42,0.44,0.46,0.43];
+    /* Monthly avg temperature - latitude adjusted (base: 35°N) */
+    const tempBase = [4,5,9,14,19,22,26,27,24,18,12,6];
+    const latAdj = (lat - 35) * -0.8;
+    const monthTemp = tempBase.map(t => t + latAdj);
+    const monthWind = [3.2,3.3,3.2,2.8,2.6,2.4,2.3,2.3,2.8,3.0,3.0,3.2];
+
+    const hourly = [];
+    const daysPerMonth = [31,28,31,30,31,30,31,31,30,31,30,31];
+    for (let mi = 0; mi < 12; mi++) {
+      for (let d = 1; d <= daysPerMonth[mi]; d++) {
+        const doy = this.dayOfYear(mi+1, d);
+        for (let h = 0; h < 24; h++) {
+          const sp = this.solarPosition(doy, h, lat, lon);
+          let ghi=0, dni=0, dhi=0;
+          if (sp.zenith < 90) {
+            const cosZ = Math.cos(sp.zenith * Math.PI / 180);
+            const am = 1 / (cosZ + 0.50572 * Math.pow(96.07995 - sp.zenith, -1.6364));
+            const I0 = this.extraRadiation(doy);
+            const clearDNI = I0 * Math.exp(-0.09 * am);
+            const clearGHI = clearDNI * cosZ + 0.1 * I0 * cosZ;
+            const kt = ktBase[mi] + (Math.random() - 0.5) * 0.08;
+            ghi = Math.max(0, clearGHI * kt);
+            /* Erbs decomposition */
+            let kd;
+            if (kt <= 0.22) kd = 1 - 0.09 * kt;
+            else if (kt <= 0.80) kd = 0.9511 - 0.1604*kt + 4.388*kt*kt - 16.638*kt*kt*kt + 12.336*kt*kt*kt*kt;
+            else kd = 0.165;
+            dhi = Math.max(0, ghi * kd);
+            dni = cosZ > 0.01 ? Math.max(0, (ghi - dhi) / cosZ) : 0;
+          }
+          /* Diurnal temperature: min at 5AM, max at 14PM */
+          const tDiurnal = 5 * Math.sin((h - 5) * Math.PI / 19);
+          const tempAir = monthTemp[mi] + tDiurnal;
+          const windSpeed = monthWind[mi] * (0.8 + Math.random() * 0.4);
+          hourly.push({month:mi+1, day:d, hour:h, doy, ghi, dhi, dni, tempAir, windSpeed});
+        }
+      }
+    }
+    return hourly;
+  },
+
+  dayOfYear(month, day) {
+    const days = [0,31,59,90,120,151,181,212,243,273,304,334];
+    return days[month-1] + day;
+  },
+
+  daysInMonth(m) { return [31,28,31,30,31,30,31,31,30,31,30,31][m-1]; },
+
+  async simulate(project, evalYear, statusEl) {
+    const {lat, lon, dcKwp, acKw, gamma, soiling, mismatch, wiringDC, wiringAC, transformer, unavailability, plantConsumption, pcsEff, cod, arrays,
+           albedo, lid, degRate, u0, u1, bifacial, bifaciality, rearStructLoss, rearMismatch,
+           rowPitch, collectorWidth, groundClearance} = project;
+    if (!lat || !lon || !dcKwp) throw new Error('緯度・経度・DC容量は必須です');
+
+    const tmy = await this.fetchTMY(lat, lon, statusEl);
+    const alb = albedo || 0.20;
+    const lidFrac = lid || 0.025;
+    const annualDeg = degRate || 0.007;
+
+    const codDate = cod ? new Date(cod) : new Date();
+    const evalDate = new Date(evalYear || new Date().getFullYear(), 11, 31);
+    const yearsSinceCOD = (evalDate - codDate) / (365.25 * 86400000);
+    let degFactor = 1.0;
+    if (yearsSinceCOD > 0 && yearsSinceCOD <= 1) degFactor = 1 - lidFrac * yearsSinceCOD;
+    else if (yearsSinceCOD > 1) degFactor = (1 - lidFrac) * Math.pow(1 - annualDeg, yearsSinceCOD - 1);
+
+    const wiring = wiringDC || 0.015;
+    const acLoss = wiringAC || 0.005;
+    const xfmrLoss = transformer || 0.01;
+    const unavail = unavailability || 0.02;
+    const plantCons = plantConsumption || 0;
+    const lossFactor = (1-soiling) * (1-mismatch) * (1-wiring) * (1-acLoss) * (1-xfmrLoss) * (1-unavail) * (1-plantCons) * degFactor;
+    const monthly = Array.from({length:12}, ()=>({energy:0,poa:0,ghiSum:0,hours:0,tempSum:0,cellTempSum:0,cellTempCount:0}));
+
+    for (const h of tmy) {
+      const sp = this.solarPosition(h.doy, h.hour, lat, lon);
+      if (sp.zenith >= 90) continue;
+      const dniExtra = this.extraRadiation(h.doy);
+
+      let hDni = h.dni, hDhi = h.dhi, hGhi = h.ghi;
+      const solarElev = 90 - sp.zenith;
+      if (S.horizonProfile) {
+        const solarAzI = Math.round(sp.azimuth) % 360;
+        const horizonAngle = S.horizonProfile[solarAzI] || 0;
+        if (solarElev <= horizonAngle) {
+          hDni = 0;
+          const df = project.shadeDiffuseFactor || 0.5;
+          hDhi = h.dhi * (1 - df);
+          hGhi = hDhi;
+        }
+      }
+
+      let poa = 0;
+      for (const arr of arrays) {
+        let arrDni = hDni, arrDhi = hDhi, arrGhi = hGhi;
+        if (project.rowPitch > 0 && project.collectorWidth > 0 && hDni > 0) {
+          const tiltR = arr.tilt * Math.PI / 180;
+          const hBack = (project.groundClearance || 0.5) + project.collectorWidth * Math.sin(tiltR);
+          const horzExtent = project.collectorWidth * Math.cos(tiltR);
+          const gap = project.rowPitch - horzExtent;
+          if (gap > 0) {
+            const azDiff = (sp.azimuth - arr.azimuth) * Math.PI / 180;
+            const shadowLen = hBack / Math.tan(solarElev * Math.PI / 180);
+            const shadowPerp = Math.abs(shadowLen * Math.cos(azDiff));
+            if (shadowPerp > gap) {
+              const shadeFrac = Math.min(1, (shadowPerp - gap) / horzExtent);
+              arrDni = hDni * (1 - shadeFrac);
+              arrGhi = arrDhi + arrDni * Math.cos(sp.zenith * Math.PI / 180);
+            }
+          }
+        }
+        let frontPOA = this.perezPOA(arrGhi, arrDhi, arrDni, sp.zenith, arr.tilt, arr.azimuth, sp.azimuth, dniExtra, alb);
+        if (bifacial && bifaciality > 0) {
+          const rearIrr = this.bifacialRear(hGhi, hDhi, arr.tilt, alb,
+            bifaciality || 0.70, rowPitch || 0, collectorWidth || 0,
+            groundClearance || 0.5, rearStructLoss || 0.10, rearMismatch || 0.10);
+          frontPOA += rearIrr;
+        }
+        poa += frontPOA * arr.fraction;
+      }
+      if (poa <= 0) continue;
+
+      const tCell = this.faimanTemp(poa, h.tempAir, h.windSpeed, u0, u1);
+      const tempCoeff = 1 + gamma * (tCell - this.T_STC);
+      let dcPower = dcKwp * (poa / 1000) * tempCoeff;
+      let acPower = Math.min(dcPower * lossFactor * pcsEff, acKw);
+      if (acPower < 0) acPower = 0;
+
+      const mi = h.month - 1;
+      monthly[mi].energy += acPower;
+      monthly[mi].poa += poa / 1000;
+      monthly[mi].ghiSum += h.ghi / 1000;
+      monthly[mi].hours++;
+      if (poa > 50) { monthly[mi].cellTempSum += tCell; monthly[mi].cellTempCount++; }
+    }
+
+    let annualEnergy = 0, annualPOA = 0, weightedCellTemp = 0, cellTempWeight = 0;
+    const monthlyResult = monthly.map((m, i) => {
+      const avgCellTemp = m.cellTempCount > 0 ? m.cellTempSum/m.cellTempCount : 25;
+      const tempCorr = 1 + gamma * (avgCellTemp - this.T_STC);
+      const pr = (m.poa > 0 && dcKwp > 0) ? m.energy / (dcKwp * m.poa * tempCorr) : 0;
+      const cf = acKw > 0 ? m.energy / (acKw * this.daysInMonth(i+1) * 24) : 0;
+      annualEnergy += m.energy;
+      annualPOA += m.poa;
+      if (m.cellTempCount > 0) { weightedCellTemp += avgCellTemp * m.energy; cellTempWeight += m.energy; }
+      return {month:i+1, energy:m.energy, poa:m.poa, ghi:m.ghiSum, pr, cf, avgCellTemp};
+    });
+
+    const avgCT = cellTempWeight > 0 ? weightedCellTemp/cellTempWeight : 25;
+    const annualPR = annualPOA > 0 ? annualEnergy / (dcKwp * annualPOA * (1 + gamma*(avgCT - this.T_STC))) : 0;
+    const annualCF = acKw > 0 ? annualEnergy / (acKw * 8760) : 0;
+
+    /* Year-by-year projection from COD to current year */
+    const codYear = codDate.getFullYear();
+    const currentYear = new Date().getFullYear();
+    const baseLossFactor = (1-soiling) * (1-mismatch) * (1-wiring) * (1-acLoss) * (1-xfmrLoss) * (1-unavail) * (1-plantCons);
+    const yearlyProjection = [];
+    for (let yr = codYear; yr <= currentYear; yr++) {
+      const yrs = yr - codYear;
+      let yDeg = 1.0;
+      if (yrs > 0 && yrs <= 1) yDeg = 1 - lidFrac;
+      else if (yrs > 1) yDeg = (1 - lidFrac) * Math.pow(1 - annualDeg, yrs - 1);
+      const ratio = baseLossFactor > 0 ? (baseLossFactor * yDeg) / (baseLossFactor * 1.0) : yDeg;
+      const yrMonthly = monthlyResult.map(m => ({
+        month: m.month,
+        energy: m.energy / degFactor * yDeg,
+        poa: m.poa, ghi: m.ghi, pr: m.pr, cf: m.cf
+      }));
+      const yrEnergy = yrMonthly.reduce((s, m) => s + m.energy, 0);
+      yearlyProjection.push({
+        year: yr,
+        yearsSinceCOD: yrs,
+        degradationFactor: yDeg,
+        monthly: yrMonthly,
+        annualEnergy: yrEnergy,
+        annualRevenue: yrEnergy * (project.fit || 0)
+      });
+    }
+
+    return {
+      monthly: monthlyResult,
+      annualEnergy, annualPR, annualCF,
+      annualRevenue: annualEnergy * (project.fit || 0),
+      degradationFactor: degFactor,
+      evalYear: evalYear || new Date().getFullYear(),
+      yearlyProjection
+    };
+  }
+};
+
+/* ================================================================
+   ANOMALY DETECTOR
+   ================================================================ */
+const AnomalyDetector = {
+  compare(simResult, omData) {
+    if (!simResult || !omData.length) return {deviations:[], patterns:[], anomalies:[], scores:{}};
+
+    const omByMonth = {};
+    omData.forEach(d => {
+      const m = parseInt(d.date.split('-')[1]);
+      if (!omByMonth[m]) omByMonth[m] = [];
+      omByMonth[m].push(d);
+    });
+
+    const deviations = simResult.monthly.map(sm => {
+      const omMonths = omByMonth[sm.month] || [];
+      const avgActual = omMonths.length ? omMonths.reduce((s,d)=>s+d.generation,0)/omMonths.length : 0;
+      const dev = sm.energy > 0 && avgActual > 0 ? (avgActual - sm.energy) / sm.energy * 100 : null;
+      return {month:sm.month, simEnergy:sm.energy, actualEnergy:avgActual, deviation:dev};
+    });
+
+    const patterns = [];
+    const summerDevs = deviations.filter(d=>d.month>=6&&d.month<=8&&d.deviation!==null);
+    const winterDevs = deviations.filter(d=>(d.month<=2||d.month===12)&&d.deviation!==null);
+    const avgSummerDev = summerDevs.length ? summerDevs.reduce((s,d)=>s+d.deviation,0)/summerDevs.length : 0;
+    const avgWinterDev = winterDevs.length ? winterDevs.reduce((s,d)=>s+d.deviation,0)/winterDevs.length : 0;
+    const overallDev = deviations.filter(d=>d.deviation!==null);
+    const avgOverall = overallDev.length ? overallDev.reduce((s,d)=>s+d.deviation,0)/overallDev.length : 0;
+
+    if (avgSummerDev < -10) patterns.push({type:'summer_low', msg:'夏季に平均'+avgSummerDev.toFixed(1)+'%の下振れ -- 高温による効率低下/PCS過熱停止の疑い'});
+    if (avgWinterDev < -10) patterns.push({type:'winter_low', msg:'冬季に平均'+avgWinterDev.toFixed(1)+'%の下振れ -- 積雪/影/低角度の影響の疑い'});
+    if (avgOverall < -5 && Math.abs(avgSummerDev-avgWinterDev) < 5) patterns.push({type:'uniform_low', msg:'全期間平均'+avgOverall.toFixed(1)+'%の下振れ -- ソイリング/劣化加速/設計誤差の疑い'});
+
+    const anomalies = deviations.filter(d => d.deviation !== null && Math.abs(d.deviation) > 10)
+      .map(d => ({month:d.month, deviation:d.deviation, msg:d.month+'月: '+(d.deviation>0?'+':'')+d.deviation.toFixed(1)+'% -- '+(Math.abs(d.deviation)>20?'重大な':'')+'乖離'}));
+
+    const prRatio = simResult.annualPR > 0 && S.kpis.ewPR > 0 ? S.kpis.ewPR / 100 / simResult.annualPR : null;
+    const scores = {
+      prRatio: prRatio !== null ? (prRatio>=0.95?1:prRatio>=0.90?2:prRatio>=0.85?3:prRatio>=0.80?4:5) : 0,
+      seasonalAnomaly: patterns.length===0?1:patterns.length===1?3:4,
+      degradation: Math.abs(S.kpis.degradation)<=0.5?1:Math.abs(S.kpis.degradation)<=0.8?2:Math.abs(S.kpis.degradation)<=1.0?3:4,
+      pcsEfficiency: S.equipSpecs.pcsEfficiency ? (S.equipSpecs.pcsEfficiency>=0.96?1:S.equipSpecs.pcsEfficiency>=0.94?2:3) : 0,
+      availability: S.kpis.avgAvail>=98?1:S.kpis.avgAvail>=97?2:S.kpis.avgAvail>=95?3:S.kpis.avgAvail>=90?4:5,
+      mtbf: S.kpis.mtbf>=24?1:S.kpis.mtbf>=12?2:S.kpis.mtbf>=6?3:S.kpis.mtbf>=3?4:5,
+      recurringFault: S.kpis.totalFaults<=1?1:S.kpis.totalFaults<=3?2:S.kpis.totalFaults<=6?3:4,
+      reason_prRatio: prRatio!==null?'実績PR/予測PR = '+(prRatio*100).toFixed(1)+'%':'データ不足',
+      reason_seasonalAnomaly: patterns.length?patterns.map(p=>p.msg).join('; '):'季節パターン異常なし',
+      reason_degradation: '年間劣化率 '+S.kpis.degradation.toFixed(2)+'%/年',
+      reason_pcsEfficiency: S.equipSpecs.pcsEfficiency?'PCS効率 '+(S.equipSpecs.pcsEfficiency*100).toFixed(1)+'%':'データ不足',
+      reason_availability: S.kpis.avgAvail?'平均稼働率 '+S.kpis.avgAvail.toFixed(1)+'%':'データ不足',
+      reason_mtbf: 'MTBF '+S.kpis.mtbf.toFixed(1)+'ヶ月/件 (総故障'+S.kpis.totalFaults+'件)',
+      reason_recurringFault: S.kpis.totalFaults>3?'繰り返し故障あり':'故障頻度は許容範囲'
+    };
+
+    return {deviations, patterns, anomalies, scores};
+  }
+};
+
+/* ================================================================
+   SHADING ANALYZER
+   ================================================================ */
+const ShadingAnalyzer = {
+  map: null,
+  mapVisible: false,
+  markers: [],
+  pendingPopup: null,
+  siteMarker: null,
+  drawingMode: false,
+  polygonVertices: [],
+  polygonMarkers: [],
+  polygonPolyline: null,
+  polygonLayer: null,
+  gridLayer: null,
+  heatmapLayer: null,
+  heatmapLegend: null,
+  elevationCache: new Map(),
+
+  destinationPoint(lat, lon, bearingDeg, distanceM) {
+    const R = 6371000;
+    const d = distanceM / R;
+    const brng = bearingDeg * Math.PI / 180;
+    const lat1 = lat * Math.PI / 180;
+    const lon1 = lon * Math.PI / 180;
+    const lat2 = Math.asin(Math.sin(lat1)*Math.cos(d) + Math.cos(lat1)*Math.sin(d)*Math.cos(brng));
+    const lon2 = lon1 + Math.atan2(Math.sin(brng)*Math.sin(d)*Math.cos(lat1), Math.cos(d)-Math.sin(lat1)*Math.sin(lat2));
+    return {lat: lat2*180/Math.PI, lon: lon2*180/Math.PI};
+  },
+
+  haversineDistance(lat1, lon1, lat2, lon2) {
+    const R = 6371000;
+    const dLat = (lat2-lat1)*Math.PI/180, dLon = (lon2-lon1)*Math.PI/180;
+    const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)**2;
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+  },
+
+  bearing(lat1, lon1, lat2, lon2) {
+    const dLon = (lon2-lon1)*Math.PI/180;
+    const la1 = lat1*Math.PI/180, la2 = lat2*Math.PI/180;
+    const y = Math.sin(dLon)*Math.cos(la2);
+    const x = Math.cos(la1)*Math.sin(la2) - Math.sin(la1)*Math.cos(la2)*Math.cos(dLon);
+    return ((Math.atan2(y,x)*180/Math.PI)+360)%360;
+  },
+
+  initMap() {
+    const lat = parseFloat(document.getElementById('projLat').value) || 35.68;
+    const lon = parseFloat(document.getElementById('projLon').value) || 139.77;
+    const container = document.getElementById('shadeMapContainer');
+    container.style.display = 'block';
+    this.mapVisible = true;
+
+    if (!this.map) {
+      this.map = L.map('shadeMap', {zoomControl: true}).setView([lat, lon], 15);
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 19, attribution: 'Tiles &copy; Esri'
+      }).addTo(this.map);
+      this.siteMarker = L.circleMarker([lat, lon], {radius: 8, color: '#00d4ff', fillColor: '#00d4ff', fillOpacity: 0.5, weight: 2}).addTo(this.map).bindTooltip('発電所');
+      this.map.on('click', e => this.onMapClick(e));
+    } else {
+      this.map.setView([lat, lon], 15);
+      if (this.siteMarker) this.siteMarker.setLatLng([lat, lon]);
+      setTimeout(() => this.map.invalidateSize(), 100);
+    }
+    setTimeout(() => this.map.invalidateSize(), 200);
+  },
+
+  updateMapCenter() {
+    const lat = parseFloat(document.getElementById('projLat').value);
+    const lon = parseFloat(document.getElementById('projLon').value);
+    if (!lat || !lon) return;
+    if (this.map) {
+      this.map.setView([lat, lon], 15);
+      if (this.siteMarker) this.siteMarker.setLatLng([lat, lon]);
+    } else {
+      this.initMap();
+    }
+  },
+
+  onMapClick(e) {
+    if (this.drawingMode) { this.addPolygonVertex(e.latlng); return; }
+    if (this.pendingPopup) { this.map.closePopup(this.pendingPopup); this.pendingPopup = null; }
+    const {lat, lng} = e.latlng;
+    const siteLat = parseFloat(document.getElementById('projLat').value) || 0;
+    const siteLon = parseFloat(document.getElementById('projLon').value) || 0;
+    const dist = this.haversineDistance(siteLat, siteLon, lat, lng);
+    const brng = this.bearing(siteLat, siteLon, lat, lng);
+
+    const popupHTML = `<div class="shade-popup">
+      <h4>障害物を追加</h4>
+      <div style="font-size:11px;color:var(--text-muted);margin-bottom:8px">距離: ${(dist/1000).toFixed(2)}km / 方位: ${brng.toFixed(0)}°</div>
+      <label>タイプ</label>
+      <select id="obsType"><option value="building">建物</option><option value="tree">樹木</option><option value="mountain">山・丘</option><option value="tower">鉄塔・煙突</option><option value="other">その他</option></select>
+      <label>高さ (m)</label><input type="number" id="obsHeight" value="10" step="1" min="1">
+      <label>幅 (m)</label><input type="number" id="obsWidth" value="20" step="1" min="1">
+      <div class="shade-popup-btns">
+        <button class="btn-add" onclick="ShadingAnalyzer.confirmObstacle(${lat},${lng})">追加</button>
+        <button class="btn-cancel" onclick="ShadingAnalyzer.cancelPopup()">取消</button>
+      </div>
+    </div>`;
+    this.pendingPopup = L.popup({closeButton: false, className: 'shade-leaflet-popup', maxWidth: 260})
+      .setLatLng([lat, lng]).setContent(popupHTML).openOn(this.map);
+  },
+
+  confirmObstacle(lat, lon) {
+    const type = document.getElementById('obsType').value;
+    const height = parseFloat(document.getElementById('obsHeight').value) || 10;
+    const width = parseFloat(document.getElementById('obsWidth').value) || 20;
+    const siteLat = parseFloat(document.getElementById('projLat').value) || 0;
+    const siteLon = parseFloat(document.getElementById('projLon').value) || 0;
+    const dist = this.haversineDistance(siteLat, siteLon, lat, lon);
+    const brng = this.bearing(siteLat, siteLon, lat, lon);
+    const elevation = Math.atan2(height, dist) * 180 / Math.PI;
+    const angularWidth = Math.atan2(width/2, dist) * 180 / Math.PI * 2;
+
+    const obs = {type, height, width, lat, lon, distance: dist, bearing: brng, elevation, angularWidth};
+    S.obstacles.push(obs);
+
+    const colors = {building:'#ff6b9d',tree:'#c3f73a',mountain:'#b388ff',tower:'#ff9100',other:'#ffd93d'};
+    const marker = L.circleMarker([lat, lon], {radius: 6, color: colors[type]||'#ff6b9d', fillColor: colors[type]||'#ff6b9d', fillOpacity: 0.7, weight: 1})
+      .addTo(this.map).bindTooltip(`${this.typeLabel(type)} H=${height}m`);
+    this.markers.push(marker);
+
+    this.cancelPopup();
+    this.renderObstacleList();
+  },
+
+  cancelPopup() {
+    if (this.pendingPopup) { this.map.closePopup(this.pendingPopup); this.pendingPopup = null; }
+  },
+
+  removeObstacle(index) {
+    S.obstacles.splice(index, 1);
+    if (this.markers[index]) { this.map.removeLayer(this.markers[index]); this.markers.splice(index, 1); }
+    this.renderObstacleList();
+  },
+
+  typeLabel(t) {
+    return {building:'建物',tree:'樹木',mountain:'山・丘',tower:'鉄塔',other:'その他'}[t]||t;
+  },
+
+  renderObstacleList() {
+    if (!S.obstacles.length) { document.getElementById('obstacleListContainer').innerHTML=''; return; }
+    let html = '<h3 style="font-size:13px;color:var(--neon-pink);margin:12px 0 6px">登録済み障害物</h3>';
+    S.obstacles.forEach((o,i) => {
+      html += `<div class="obstacle-item">
+        <span class="obs-type">${this.typeLabel(o.type)}</span>
+        <span class="obs-detail">H=${o.height}m</span>
+        <span class="obs-detail">${(o.distance/1000).toFixed(2)}km</span>
+        <span class="obs-detail">${o.bearing.toFixed(0)}° / 仰角${o.elevation.toFixed(1)}°</span>
+        <button class="obs-remove" onclick="ShadingAnalyzer.removeObstacle(${i})">&#10005;</button>
+      </div>`;
+    });
+    document.getElementById('obstacleListContainer').innerHTML = html;
+  },
+
+  async fetchElevation(lats, lons, statusEl) {
+    const results = [];
+    for (let i = 0; i < lats.length; i += 100) {
+      const batch = [];
+      const batchLatArr = [], batchLonArr = [];
+      for (let j = i; j < Math.min(i+100, lats.length); j++) {
+        const key = lats[j] + ',' + lons[j];
+        if (this.elevationCache.has(key)) {
+          batch.push({idx: j, elev: this.elevationCache.get(key), cached: true});
+        } else {
+          batch.push({idx: j, cached: false});
+          batchLatArr.push(lats[j]);
+          batchLonArr.push(lons[j]);
+        }
+      }
+      if (batchLatArr.length > 0) {
+        const url = `https://api.open-meteo.com/v1/elevation?latitude=${batchLatArr.join(',')}&longitude=${batchLonArr.join(',')}`;
+        const resp = await fetchRetry(url, 8, statusEl);
+        const json = await resp.json();
+        let fi = 0;
+        for (const b of batch) {
+          if (!b.cached) {
+            b.elev = json.elevation[fi++];
+            this.elevationCache.set(lats[b.idx] + ',' + lons[b.idx], b.elev);
+          }
+        }
+        if (i + 100 < lats.length) await new Promise(r => setTimeout(r, 2000));
+      }
+      for (const b of batch) results[b.idx] = b.elev;
+      if (statusEl) {
+        const done = Math.min(i+100, lats.length);
+        statusEl.innerHTML = `<span style="color:var(--neon-cyan)"><span class="loading-spinner"></span> 標高データ取得中... ${done}/${lats.length} (キャッシュ活用中)</span>`;
+      }
+    }
+    return results;
+  },
+
+  async fetchHorizonProfile() {
+    const lat = parseFloat(document.getElementById('projLat').value);
+    const lon = parseFloat(document.getElementById('projLon').value);
+    if (!lat || !lon) { alert('緯度・経度を入力してください'); return; }
+    const maxDistKm = parseFloat(document.getElementById('shadeDistance').value) || 5;
+    const statusEl = document.getElementById('horizonStatus');
+    statusEl.innerHTML = '<span style="color:var(--neon-cyan)"><span class="loading-spinner"></span> 地形ホライズンを計算中...</span>';
+
+    const cacheKey = `horizon_${lat.toFixed(3)}_${lon.toFixed(3)}_${maxDistKm}`;
+    const cached = localStorage.getItem(cacheKey);
+    if (cached) {
+      try {
+        S.horizonProfile = JSON.parse(cached);
+        this.mergeObstacles();
+        statusEl.innerHTML = `<span style="color:var(--neon-green)">&#10003; ホライズンプロファイル読込完了 (キャッシュ)。最大仰角: ${Math.max(...S.horizonProfile).toFixed(1)}°</span>`;
+        return;
+      } catch(e) {}
+    }
+
+    try {
+      const siteElev = (await this.fetchElevation([lat],[lon], statusEl))[0];
+      const bearings = 36;
+      const bearingStep = 10;
+      const distSteps = [200,1000,3000,7000,10000].filter(d => d <= maxDistKm*1000);
+      const lats = [], lons = [], meta = [];
+      for (let b = 0; b < bearings; b++) {
+        const bearing = b * bearingStep;
+        for (const dist of distSteps) {
+          const pt = this.destinationPoint(lat, lon, bearing, dist);
+          lats.push(pt.lat.toFixed(4));
+          lons.push(pt.lon.toFixed(4));
+          meta.push({bearing, dist});
+        }
+      }
+
+      statusEl.innerHTML = `<span style="color:var(--neon-cyan)"><span class="loading-spinner"></span> 標高データ取得中... (${lats.length}地点)</span>`;
+      const elevations = await this.fetchElevation(lats, lons, statusEl);
+
+      const rawProfile = new Array(bearings).fill(0);
+      for (let i = 0; i < meta.length; i++) {
+        const bIdx = meta[i].bearing / bearingStep;
+        const dElev = elevations[i] - siteElev;
+        const angle = Math.atan2(dElev, meta[i].dist) * 180 / Math.PI;
+        if (angle > rawProfile[bIdx]) rawProfile[bIdx] = angle;
+      }
+
+      const profile = new Array(360).fill(0);
+      for (let deg = 0; deg < 360; deg++) {
+        const idx = deg / bearingStep;
+        const lo = Math.floor(idx) % bearings;
+        const hi = (lo + 1) % bearings;
+        const frac = idx - Math.floor(idx);
+        profile[deg] = Math.max(0, rawProfile[lo] * (1-frac) + rawProfile[hi] * frac);
+      }
+      S.horizonProfile = profile;
+
+      try { localStorage.setItem(cacheKey, JSON.stringify(profile)); } catch(e) {}
+      this.mergeObstacles();
+
+      statusEl.innerHTML = `<span style="color:var(--neon-green)">&#10003; ホライズンプロファイル計算完了。最大仰角: ${Math.max(...S.horizonProfile).toFixed(1)}° (${lats.length}地点解析)</span>`;
+    } catch(err) {
+      console.error('Horizon fetch failed, using flat terrain:', err);
+      S.horizonProfile = new Array(360).fill(0);
+      this.mergeObstacles();
+      statusEl.innerHTML = `<span style="color:var(--neon-yellow)">⚠ 標高API接続失敗 — フラット地形（影なし）を自動適用。手動障害物のみ反映されます。</span>`;
+    }
+  },
+
+  useFlat() {
+    S.horizonProfile = new Array(360).fill(0);
+    this.mergeObstacles();
+    const statusEl = document.getElementById('horizonStatus');
+    statusEl.innerHTML = '<span style="color:var(--neon-yellow)">フラット地形（影なし）を適用。手動障害物のみ反映されます。</span>';
+  },
+
+  mergeObstacles() {
+    if (!S.horizonProfile) return;
+    for (const obs of S.obstacles) {
+      const centerBearing = Math.round(obs.bearing) % 360;
+      const halfWidth = Math.ceil(obs.angularWidth / 2);
+      for (let d = -halfWidth; d <= halfWidth; d++) {
+        const deg = ((centerBearing + d) % 360 + 360) % 360;
+        if (obs.elevation > S.horizonProfile[deg]) {
+          S.horizonProfile[deg] = obs.elevation;
+        }
+      }
+    }
+  },
+
+  startDrawing() {
+    if (!this.map || !this.mapVisible) {
+      this.initMap();
+      setTimeout(() => this.startDrawing(), 300);
+      return;
+    }
+    this.drawingMode = true;
+    this.polygonVertices = [];
+    this.clearPolygonLayers();
+    document.getElementById('shadeMap').classList.add('shade-crosshair');
+    document.getElementById('btnDrawPolygon').style.display = 'none';
+    document.getElementById('btnClosePolygon').style.display = '';
+    document.getElementById('btnClearPolygon').style.display = '';
+    document.getElementById('btnMultiAnalysis').style.display = 'none';
+    document.getElementById('multiPointStatus').innerHTML =
+      '<span style="color:var(--neon-cyan)">地図上をクリックして敷地の頂点を追加してください（3点以上）</span>';
+  },
+
+  addPolygonVertex(latlng) {
+    this.polygonVertices.push({lat: latlng.lat, lon: latlng.lng});
+    const marker = L.circleMarker([latlng.lat, latlng.lng], {
+      radius: 5, color: '#c3f73a', fillColor: '#c3f73a', fillOpacity: 0.9, weight: 2
+    }).addTo(this.map);
+    this.polygonMarkers.push(marker);
+    const coords = this.polygonVertices.map(v => [v.lat, v.lon]);
+    if (this.polygonPolyline) this.map.removeLayer(this.polygonPolyline);
+    this.polygonPolyline = L.polyline(coords, {color:'#c3f73a', weight:2, dashArray:'6,4'}).addTo(this.map);
+    document.getElementById('multiPointStatus').innerHTML =
+      `<span style="color:var(--neon-cyan)">${this.polygonVertices.length} 頂点追加済み${this.polygonVertices.length < 3 ? '（3点以上必要）' : ' — 「描画完了」を押してください'}</span>`;
+  },
+
+  closePolygon() {
+    if (this.polygonVertices.length < 3) {
+      document.getElementById('multiPointStatus').innerHTML =
+        '<span style="color:var(--neon-pink)">3点以上の頂点が必要です</span>';
+      return;
+    }
+    this.drawingMode = false;
+    document.getElementById('shadeMap').classList.remove('shade-crosshair');
+    if (this.polygonPolyline) this.map.removeLayer(this.polygonPolyline);
+    this.polygonPolyline = null;
+    const coords = this.polygonVertices.map(v => [v.lat, v.lon]);
+    this.polygonLayer = L.polygon(coords, {
+      color:'#c3f73a', fillColor:'rgba(195,247,58,0.15)', weight:2
+    }).addTo(this.map);
+    S.plantBoundary = [...this.polygonVertices];
+    this.generateGridPoints();
+    this.renderGridPoints();
+    this.updateGridStatus();
+    document.getElementById('btnDrawPolygon').style.display = 'none';
+    document.getElementById('btnClosePolygon').style.display = 'none';
+    document.getElementById('btnClearPolygon').style.display = '';
+    document.getElementById('btnMultiAnalysis').style.display = '';
+  },
+
+  clearPolygon() {
+    this.drawingMode = false;
+    this.polygonVertices = [];
+    document.getElementById('shadeMap').classList.remove('shade-crosshair');
+    this.clearPolygonLayers();
+    S.plantBoundary = null;
+    S.gridPoints = null;
+    S.multiHorizonProfiles = null;
+    S.multiShadingResults = null;
+    S.multiShadingAggregate = null;
+    document.getElementById('btnDrawPolygon').style.display = '';
+    document.getElementById('btnClosePolygon').style.display = 'none';
+    document.getElementById('btnClearPolygon').style.display = 'none';
+    document.getElementById('btnMultiAnalysis').style.display = 'none';
+    document.getElementById('multiPointStatus').innerHTML = '';
+    document.getElementById('gridInfo').innerHTML = '';
+  },
+
+  clearPolygonLayers() {
+    this.polygonMarkers.forEach(m => this.map && this.map.removeLayer(m));
+    this.polygonMarkers = [];
+    if (this.polygonPolyline) { this.map.removeLayer(this.polygonPolyline); this.polygonPolyline = null; }
+    if (this.polygonLayer) { this.map.removeLayer(this.polygonLayer); this.polygonLayer = null; }
+    if (this.gridLayer) { this.map.removeLayer(this.gridLayer); this.gridLayer = null; }
+    if (this.heatmapLayer) { this.map.removeLayer(this.heatmapLayer); this.heatmapLayer = null; }
+    if (this.heatmapLegend) { this.map.removeControl(this.heatmapLegend); this.heatmapLegend = null; }
+  },
+
+  pointInPolygon(lat, lon, verts) {
+    let inside = false;
+    for (let i = 0, j = verts.length - 1; i < verts.length; j = i++) {
+      const yi = verts[i].lat, xi = verts[i].lon;
+      const yj = verts[j].lat, xj = verts[j].lon;
+      if (((yi > lat) !== (yj > lat)) && (lon < (xj - xi) * (lat - yi) / (yj - yi) + xi)) {
+        inside = !inside;
+      }
+    }
+    return inside;
+  },
+
+  generateGridPoints() {
+    const verts = this.polygonVertices;
+    const spacing = parseFloat(document.getElementById('multiGridSpacing').value) || 50;
+    const lats = verts.map(v => v.lat);
+    const lons = verts.map(v => v.lon);
+    const minLat = Math.min(...lats), maxLat = Math.max(...lats);
+    const minLon = Math.min(...lons), maxLon = Math.max(...lons);
+    const dLat = spacing / 111320;
+    const dLon = spacing / (111320 * Math.cos(((minLat + maxLat) / 2) * Math.PI / 180));
+    const points = [];
+    let idx = 0;
+    for (let lat = minLat; lat <= maxLat; lat += dLat) {
+      for (let lon = minLon; lon <= maxLon; lon += dLon) {
+        if (this.pointInPolygon(lat, lon, verts)) {
+          points.push({lat, lon, index: idx++});
+        }
+      }
+    }
+    S.gridPoints = points;
+  },
+
+  renderGridPoints() {
+    if (this.gridLayer) { this.map.removeLayer(this.gridLayer); this.gridLayer = null; }
+    if (!S.gridPoints || !S.gridPoints.length) return;
+    this.gridLayer = L.layerGroup();
+    for (const pt of S.gridPoints) {
+      L.circleMarker([pt.lat, pt.lon], {
+        radius: 3, color: '#7a7aa0', fillColor: '#7a7aa0', fillOpacity: 0.5, weight: 1
+      }).addTo(this.gridLayer);
+    }
+    this.gridLayer.addTo(this.map);
+  },
+
+  updateGridStatus() {
+    if (!S.gridPoints || !S.gridPoints.length) return;
+    const n = S.gridPoints.length;
+    const maxDistKm = parseFloat(document.getElementById('shadeDistance').value) || 5;
+    const distSteps = [200,1000,3000,7000,10000].filter(d => d <= maxDistKm*1000);
+    const uniqueEstimate = Math.round(n * 36 * distSteps.length * 0.3);
+    const batches = Math.ceil(uniqueEstimate / 100);
+    document.getElementById('gridInfo').innerHTML =
+      `${n} グリッド点生成 / 推定ユニーク座標 ~${uniqueEstimate.toLocaleString()} / ~${batches} APIバッチ / 推定 ~${Math.ceil(batches*2.5)}秒`;
+    document.getElementById('multiPointStatus').innerHTML =
+      `<span style="color:var(--neon-green)">&#10003; ポリゴン確定・${n}点のグリッド生成完了。「マルチポイント解析実行」で開始。</span>`;
+  },
+
+  async fetchMultiPointHorizons(statusEl) {
+    const lat0 = parseFloat(document.getElementById('projLat').value);
+    const lon0 = parseFloat(document.getElementById('projLon').value);
+    const maxDistKm = parseFloat(document.getElementById('shadeDistance').value) || 5;
+    const distSteps = [200,1000,3000,7000,10000].filter(d => d <= maxDistKm*1000);
+    const bearings = 36;
+    const bearingStep = 10;
+    const points = S.gridPoints;
+
+    const coordSet = new Map();
+    const pointElevKeys = [];
+    for (const pt of points) {
+      const ptKey = `${pt.lat.toFixed(4)},${pt.lon.toFixed(4)}`;
+      if (!coordSet.has(ptKey)) coordSet.set(ptKey, null);
+      pointElevKeys.push(ptKey);
+    }
+    const pointMeta = [];
+    for (let pi = 0; pi < points.length; pi++) {
+      const pt = points[pi];
+      for (let b = 0; b < bearings; b++) {
+        const bearing = b * bearingStep;
+        for (const dist of distSteps) {
+          const dest = this.destinationPoint(pt.lat, pt.lon, bearing, dist);
+          const key = `${dest.lat.toFixed(4)},${dest.lon.toFixed(4)}`;
+          if (!coordSet.has(key)) coordSet.set(key, null);
+          pointMeta.push({gridIdx: pi, bIdx: b, dist, key});
+        }
+      }
+    }
+
+    const toFetch = [];
+    for (const key of coordSet.keys()) {
+      if (!this.elevationCache.has(key)) toFetch.push(key);
+    }
+
+    statusEl.innerHTML = `<span style="color:var(--neon-cyan)"><span class="loading-spinner"></span> 標高データ取得中... ${toFetch.length.toLocaleString()} ユニーク座標 (キャッシュ済 ${coordSet.size - toFetch.length})</span>`;
+
+    const batchSize = 100;
+    for (let i = 0; i < toFetch.length; i += batchSize) {
+      const batch = toFetch.slice(i, i + batchSize);
+      const bLats = batch.map(k => k.split(',')[0]);
+      const bLons = batch.map(k => k.split(',')[1]);
+      const url = `https://api.open-meteo.com/v1/elevation?latitude=${bLats.join(',')}&longitude=${bLons.join(',')}`;
+      const resp = await fetchRetry(url, 8, statusEl);
+      const json = await resp.json();
+      for (let j = 0; j < batch.length; j++) {
+        this.elevationCache.set(batch[j], json.elevation[j]);
+      }
+      if (i + batchSize < toFetch.length) await new Promise(r => setTimeout(r, 2000));
+      statusEl.innerHTML = `<span style="color:var(--neon-cyan)"><span class="loading-spinner"></span> 標高データ取得中... ${Math.min(i+batchSize, toFetch.length)}/${toFetch.length}</span>`;
+    }
+
+    statusEl.innerHTML = `<span style="color:var(--neon-cyan)"><span class="loading-spinner"></span> ホライズンプロファイル計算中...</span>`;
+    const profiles = new Map();
+    for (let pi = 0; pi < points.length; pi++) {
+      const pt = points[pi];
+      const siteElev = this.elevationCache.get(pointElevKeys[pi]) || 0;
+      const rawProfile = new Array(bearings).fill(0);
+      const startIdx = pi * bearings * distSteps.length;
+      for (let m = 0; m < bearings * distSteps.length; m++) {
+        const meta = pointMeta[startIdx + m];
+        const elev = this.elevationCache.get(meta.key) || 0;
+        const dElev = elev - siteElev;
+        const angle = Math.atan2(dElev, meta.dist) * 180 / Math.PI;
+        if (angle > rawProfile[meta.bIdx]) rawProfile[meta.bIdx] = angle;
+      }
+      const profile = new Array(360).fill(0);
+      for (let deg = 0; deg < 360; deg++) {
+        const idx = deg / bearingStep;
+        const lo = Math.floor(idx) % bearings;
+        const hi = (lo + 1) % bearings;
+        const frac = idx - Math.floor(idx);
+        profile[deg] = Math.max(0, rawProfile[lo] * (1-frac) + rawProfile[hi] * frac);
+      }
+      this.mergeObstaclesForPoint(profile, pt.lat, pt.lon);
+      profiles.set(pi, profile);
+    }
+    S.multiHorizonProfiles = profiles;
+    return profiles;
+  },
+
+  mergeObstaclesForPoint(profile, ptLat, ptLon) {
+    for (const obs of S.obstacles) {
+      const dist = this.haversineDistance(ptLat, ptLon, obs.lat, obs.lon);
+      const brng = this.bearing(ptLat, ptLon, obs.lat, obs.lon);
+      const elevation = Math.atan2(obs.height, dist) * 180 / Math.PI;
+      const angularWidth = Math.atan2(obs.width/2, dist) * 180 / Math.PI * 2;
+      const centerBearing = Math.round(brng) % 360;
+      const halfWidth = Math.ceil(angularWidth / 2);
+      for (let d = -halfWidth; d <= halfWidth; d++) {
+        const deg = ((centerBearing + d) % 360 + 360) % 360;
+        if (elevation > profile[deg]) profile[deg] = elevation;
+      }
+    }
+  },
+
+  calculateShadingLossForProfile(tmy, lat, lon, diffuseFactor, horizonProfile) {
+    const monthlyLoss = Array.from({length:12}, ()=>({totalGHI:0, shadedGHI:0, shadowHours:0, totalHours:0}));
+    let annualTotalBeam=0, annualShadedBeam=0, annualTotalDiff=0, annualShadedDiff=0;
+    let totalShadowHours=0, totalDaylightHours=0;
+    for (const h of tmy) {
+      const sp = PVSim.solarPosition(h.doy, h.hour, lat, lon);
+      if (sp.zenith >= 90) continue;
+      const solarElev = 90 - sp.zenith;
+      const solarAz = Math.round(sp.azimuth) % 360;
+      const horizonAngle = horizonProfile[solarAz] || 0;
+      const mi = h.month - 1;
+      monthlyLoss[mi].totalHours++;
+      totalDaylightHours++;
+      const beam = h.dni * Math.cos(sp.zenith * Math.PI / 180);
+      annualTotalBeam += Math.max(0, beam);
+      annualTotalDiff += h.dhi;
+      if (solarElev <= horizonAngle) {
+        annualShadedBeam += Math.max(0, beam);
+        annualShadedDiff += h.dhi * diffuseFactor;
+        monthlyLoss[mi].shadowHours++;
+        monthlyLoss[mi].shadedGHI += Math.max(0, beam) + h.dhi * diffuseFactor;
+        totalShadowHours++;
+      }
+      monthlyLoss[mi].totalGHI += h.ghi;
+    }
+    const monthlyResult = monthlyLoss.map((m, i) => {
+      const pct = m.totalGHI > 0 ? (m.shadedGHI / m.totalGHI) * 100 : 0;
+      return {month:i+1, lossPercent:pct, shadowHours:m.shadowHours, totalHours:m.totalHours};
+    });
+    const annualLossGHI = annualShadedBeam + annualShadedDiff;
+    const annualTotalGHI = annualTotalBeam + annualTotalDiff;
+    const annualLossPercent = annualTotalGHI > 0 ? (annualLossGHI / annualTotalGHI) * 100 : 0;
+    const winterMonths = monthlyResult.filter(m => m.month>=11 || m.month<=2);
+    const winterLoss = winterMonths.length ? winterMonths.reduce((s,m)=>s+m.lossPercent,0)/winterMonths.length : 0;
+    return {monthlyResult, annualLossPercent, winterLossPercent: winterLoss, totalShadowHours, totalDaylightHours};
+  },
+
+  async computeMultiPointShading(tmy, statusEl) {
+    const points = S.gridPoints;
+    const profiles = S.multiHorizonProfiles;
+    const diffuseFactor = parseFloat(document.getElementById('shadeDiffuseFactor').value) || 0.5;
+    const lat = parseFloat(document.getElementById('projLat').value);
+    const lon = parseFloat(document.getElementById('projLon').value);
+    const results = new Map();
+    for (let i = 0; i < points.length; i++) {
+      const pt = points[i];
+      const profile = profiles.get(i);
+      const r = this.calculateShadingLossForProfile(tmy, lat, lon, diffuseFactor, profile);
+      results.set(i, r);
+      if (i % 10 === 0) {
+        statusEl.innerHTML = `<span style="color:var(--neon-cyan)"><span class="loading-spinner"></span> 影損失計算中... ${i+1}/${points.length}</span>`;
+        await new Promise(r => setTimeout(r, 0));
+      }
+    }
+    S.multiShadingResults = results;
+
+    let sumAnnual = 0, sumWinter = 0, minLoss = Infinity, maxLoss = -Infinity;
+    const monthlyAgg = Array.from({length:12}, ()=>({lossPercent:0, shadowHours:0, totalHours:0}));
+    for (const [idx, r] of results) {
+      sumAnnual += r.annualLossPercent;
+      sumWinter += r.winterLossPercent;
+      if (r.annualLossPercent < minLoss) minLoss = r.annualLossPercent;
+      if (r.annualLossPercent > maxLoss) maxLoss = r.annualLossPercent;
+      r.monthlyResult.forEach((m, mi) => {
+        monthlyAgg[mi].lossPercent += m.lossPercent;
+        monthlyAgg[mi].shadowHours += m.shadowHours;
+        monthlyAgg[mi].totalHours += m.totalHours;
+      });
+    }
+    const n = results.size;
+    const avgAnnual = sumAnnual / n;
+    const avgWinter = sumWinter / n;
+    const monthlyResult = monthlyAgg.map((m, i) => ({
+      month: i+1, lossPercent: m.lossPercent/n, shadowHours: Math.round(m.shadowHours/n), totalHours: Math.round(m.totalHours/n)
+    }));
+
+    const avgProfile = new Array(360).fill(0);
+    for (const [idx, profile] of profiles) {
+      for (let d = 0; d < 360; d++) avgProfile[d] += profile[d];
+    }
+    for (let d = 0; d < 360; d++) avgProfile[d] /= n;
+
+    const maxHorizon = Math.max(...avgProfile);
+    S.multiShadingAggregate = {
+      annualLossPercent: avgAnnual,
+      winterLossPercent: avgWinter,
+      minLoss, maxLoss,
+      gridPointCount: n,
+      monthlyResult,
+      totalShadowHours: Math.round([...results.values()].reduce((s,r) => s+r.totalShadowHours, 0)/n),
+      totalDaylightHours: Math.round([...results.values()].reduce((s,r) => s+r.totalDaylightHours, 0)/n),
+      maxHorizonAngle: maxHorizon,
+      obstacleCount: S.obstacles.length
+    };
+
+    S.horizonProfile = avgProfile;
+    S.shadingResult = S.multiShadingAggregate;
+  },
+
+  lossToColor(lossPct) {
+    const t = Math.min(lossPct / 10, 1);
+    if (t <= 0.3) {
+      const f = t / 0.3;
+      return `rgb(${Math.round(195+(255-195)*f)},${Math.round(247+(217-247)*f)},${Math.round(58+(61-58)*f)})`;
+    } else if (t <= 0.6) {
+      const f = (t-0.3)/0.3;
+      return `rgb(${Math.round(255)},${Math.round(217+(145-217)*f)},${Math.round(61-61*f)})`;
+    } else {
+      const f = (t-0.6)/0.4;
+      return `rgb(${Math.round(255)},${Math.round(145+(107-145)*f)},${Math.round(0+(157)*f)})`;
+    }
+  },
+
+  getHeatmapRadius() {
+    if (!this.map) return 8;
+    const z = this.map.getZoom();
+    if (z >= 18) return 16;
+    if (z >= 16) return 12;
+    if (z >= 14) return 8;
+    return 5;
+  },
+
+  renderHeatmap() {
+    if (this.heatmapLayer) { this.map.removeLayer(this.heatmapLayer); this.heatmapLayer = null; }
+    if (!S.multiShadingResults || !S.gridPoints) return;
+    this.heatmapLayer = L.layerGroup();
+    const radius = this.getHeatmapRadius();
+    for (const pt of S.gridPoints) {
+      const r = S.multiShadingResults.get(pt.index);
+      if (!r) continue;
+      const color = this.lossToColor(r.annualLossPercent);
+      L.circleMarker([pt.lat, pt.lon], {
+        radius, color, fillColor: color, fillOpacity: 0.7, weight: 1,
+        stroke: true, opacity: 0.9
+      }).bindTooltip(`影損失: ${r.annualLossPercent.toFixed(1)}% / 冬季: ${r.winterLossPercent.toFixed(1)}%`, {className:''})
+       .addTo(this.heatmapLayer);
+    }
+    this.heatmapLayer.addTo(this.map);
+    if (this.gridLayer) this.map.removeLayer(this.gridLayer);
+    this.renderHeatmapLegend();
+  },
+
+  renderHeatmapLegend() {
+    if (this.heatmapLegend) { this.map.removeControl(this.heatmapLegend); this.heatmapLegend = null; }
+    this.heatmapLegend = L.control({position:'bottomright'});
+    this.heatmapLegend.onAdd = () => {
+      const div = L.DomUtil.create('div', 'heatmap-legend');
+      div.innerHTML = `<div class="legend-title">影損失 (%)</div>
+        <div class="legend-row"><div class="legend-color" style="background:${this.lossToColor(0)}"></div> 0%</div>
+        <div class="legend-row"><div class="legend-color" style="background:${this.lossToColor(3)}"></div> 3%</div>
+        <div class="legend-row"><div class="legend-color" style="background:${this.lossToColor(6)}"></div> 6%</div>
+        <div class="legend-row"><div class="legend-color" style="background:${this.lossToColor(10)}"></div> 10%+</div>`;
+      return div;
+    };
+    this.heatmapLegend.addTo(this.map);
+  },
+
+  async runMultiPointAnalysis() {
+    if (!S.gridPoints || !S.gridPoints.length) {
+      alert('先にプラント範囲を描画してください');
+      return;
+    }
+    const statusEl = document.getElementById('multiPointStatus');
+    try {
+      statusEl.innerHTML = '<span style="color:var(--neon-cyan)"><span class="loading-spinner"></span> マルチポイント解析開始...</span>';
+      try {
+        await this.fetchMultiPointHorizons(statusEl);
+      } catch(horizonErr) {
+        console.error('Multi-point horizon failed, using flat profiles:', horizonErr);
+        statusEl.innerHTML = '<span style="color:var(--neon-yellow)">⚠ 標高API接続失敗 — フラット地形で解析続行</span>';
+        const flatProfile = new Array(360).fill(0);
+        const profiles = new Map();
+        for (let i = 0; i < S.gridPoints.length; i++) profiles.set(i, [...flatProfile]);
+        S.multiHorizonProfiles = profiles;
+      }
+      const lat = parseFloat(document.getElementById('projLat').value);
+      const lon = parseFloat(document.getElementById('projLon').value);
+      statusEl.innerHTML = '<span style="color:var(--neon-cyan)"><span class="loading-spinner"></span> TMYデータ取得中...</span>';
+      const tmy = await PVSim.fetchTMY(lat, lon, statusEl);
+      await this.computeMultiPointShading(tmy, statusEl);
+      this.renderHeatmap();
+      if (this._heatmapZoomHandler) this.map.off('zoomend', this._heatmapZoomHandler);
+      this._heatmapZoomHandler = () => { if (S.multiShadingResults) this.renderHeatmap(); };
+      this.map.on('zoomend', this._heatmapZoomHandler);
+      const agg = S.multiShadingAggregate;
+      statusEl.innerHTML = `<span style="color:var(--neon-green)">&#10003; マルチポイント解析完了 — ${agg.gridPointCount}点 / 平均影損失 ${agg.annualLossPercent.toFixed(1)}% (${agg.minLoss.toFixed(1)}~${agg.maxLoss.toFixed(1)}%)</span>`;
+    } catch(err) {
+      statusEl.innerHTML = `<span style="color:var(--neon-pink)">エラー: ${err.message}</span>`;
+      console.error(err);
+    }
+  },
+
+  calculateShadingLoss(tmy, lat, lon, diffuseFactor) {
+    if (!S.horizonProfile) return null;
+    const monthlyLoss = Array.from({length:12}, ()=>({totalGHI:0, shadedGHI:0, shadowHours:0, totalHours:0}));
+    let annualTotalBeam=0, annualShadedBeam=0, annualTotalDiff=0, annualShadedDiff=0;
+    let totalShadowHours=0, totalDaylightHours=0;
+    for (const h of tmy) {
+      const sp = PVSim.solarPosition(h.doy, h.hour, lat, lon);
+      if (sp.zenith >= 90) continue;
+      const solarElev = 90 - sp.zenith;
+      const solarAz = Math.round(sp.azimuth) % 360;
+      const horizonAngle = S.horizonProfile[solarAz] || 0;
+      const mi = h.month - 1;
+      monthlyLoss[mi].totalHours++;
+      totalDaylightHours++;
+      const beam = h.dni * Math.cos(sp.zenith * Math.PI / 180);
+      annualTotalBeam += Math.max(0, beam);
+      annualTotalDiff += h.dhi;
+      if (solarElev <= horizonAngle) {
+        annualShadedBeam += Math.max(0, beam);
+        annualShadedDiff += h.dhi * diffuseFactor;
+        monthlyLoss[mi].shadowHours++;
+        monthlyLoss[mi].shadedGHI += Math.max(0, beam) + h.dhi * diffuseFactor;
+        totalShadowHours++;
+      }
+      monthlyLoss[mi].totalGHI += h.ghi;
+    }
+    const monthlyResult = monthlyLoss.map((m, i) => {
+      const lossGHI = m.shadedGHI;
+      const pct = m.totalGHI > 0 ? (lossGHI / m.totalGHI) * 100 : 0;
+      return {month:i+1, lossPercent:pct, shadowHours:m.shadowHours, totalHours:m.totalHours};
+    });
+    const annualLossGHI = annualShadedBeam + annualShadedDiff;
+    const annualTotalGHI = annualTotalBeam + annualTotalDiff;
+    const annualLossPercent = annualTotalGHI > 0 ? (annualLossGHI / annualTotalGHI) * 100 : 0;
+    const winterMonths = monthlyResult.filter(m => m.month>=11 || m.month<=2);
+    const winterLoss = winterMonths.length ? winterMonths.reduce((s,m)=>s+m.lossPercent,0)/winterMonths.length : 0;
+    const maxHorizon = Math.max(...S.horizonProfile);
+    return {monthlyResult, annualLossPercent, winterLossPercent: winterLoss, totalShadowHours, totalDaylightHours, maxHorizonAngle: maxHorizon, obstacleCount: S.obstacles.length};
+  },
+
+  getSunPathData(lat, lon) {
+    const dates = [
+      {doy:172, label:'夏至 (6/21)'},
+      {doy:80,  label:'春分 (3/21)'},
+      {doy:266, label:'秋分 (9/23)'},
+      {doy:355, label:'冬至 (12/21)'}
+    ];
+    const paths = [];
+    for (const d of dates) {
+      const points = [];
+      for (let h = 4; h <= 20; h += 0.25) {
+        const sp = PVSim.solarPosition(d.doy, h, lat, lon);
+        if (sp.zenith < 90) {
+          points.push({azimuth: sp.azimuth, elevation: 90-sp.zenith, hour:h});
+        }
+      }
+      paths.push({...d, points});
+    }
+    return paths;
+  },
+
+  getAutoScore(annualLoss) {
+    if (annualLoss <= 1) return {score:1, reason:`年間影損失 ${annualLoss.toFixed(1)}% — 影の影響なし`};
+    if (annualLoss <= 3) return {score:2, reason:`年間影損失 ${annualLoss.toFixed(1)}% — 軽微`};
+    if (annualLoss <= 5) return {score:3, reason:`年間影損失 ${annualLoss.toFixed(1)}% — 注意`};
+    if (annualLoss <= 10) return {score:4, reason:`年間影損失 ${annualLoss.toFixed(1)}% — 要対応`};
+    return {score:5, reason:`年間影損失 ${annualLoss.toFixed(1)}% — 重大リスク`};
+  }
+};
+
+/* ================================================================
+   SHADING ANALYSIS RUNNER
+   ================================================================ */
+async function runShadingAnalysis() {
+  collectProjectInfo();
+  const statusEl = document.getElementById('shadeStatus');
+  statusEl.innerHTML = '<span style="color:var(--neon-cyan)"><span class="loading-spinner"></span> 影解析実行中...</span>';
+  try {
+    /* If multi-point analysis was already done, show results */
+    if (S.multiShadingAggregate && S.multiShadingAggregate.gridPointCount > 0) {
+      renderShadingPanel();
+      document.getElementById('shadingResultCard').style.display = '';
+      statusEl.innerHTML = '<span style="color:var(--neon-green)">&#10003; 影解析完了（マルチポイント結果使用）</span>';
+      return;
+    }
+    if (!S.horizonProfile) {
+      statusEl.innerHTML = '<span style="color:var(--neon-yellow)">ホライズン未取得 — 影なし（損失0%）として解析します</span>';
+      S.horizonProfile = new Array(360).fill(0);
+      ShadingAnalyzer.mergeObstacles();
+    }
+    const tmy = await PVSim.fetchTMY(S.project.lat, S.project.lon);
+    S.shadingResult = ShadingAnalyzer.calculateShadingLoss(tmy, S.project.lat, S.project.lon, S.project.shadeDiffuseFactor);
+    renderShadingPanel();
+    document.getElementById('shadingResultCard').style.display = '';
+    statusEl.innerHTML = '<span style="color:var(--neon-green)">&#10003; 影解析完了</span>';
+  } catch(err) {
+    statusEl.innerHTML = `<span style="color:var(--neon-pink)">エラー: ${err.message}</span>`;
+    console.error(err);
+  }
+}
+
+/* ================================================================
+   RENDER SHADING PANEL
+   ================================================================ */
+function renderShadingPanel() {
+  const r = S.shadingResult;
+  if (!r) return;
+
+  /* KPIs */
+  const lossCls = r.annualLossPercent<=1?'green':r.annualLossPercent<=3?'':r.annualLossPercent<=5?'yellow':'red';
+  const winterCls = r.winterLossPercent<=2?'green':r.winterLossPercent<=5?'yellow':'red';
+  const isMulti = S.multiShadingAggregate && S.multiShadingAggregate.gridPointCount > 0;
+  let kpiHtml = `
+    <div class="kpi-card ${lossCls}"><div class="kpi-label">${isMulti?'平均':''}年間影損失</div><div class="kpi-value">${r.annualLossPercent.toFixed(1)}</div><div class="kpi-unit">%</div></div>
+    <div class="kpi-card ${winterCls}"><div class="kpi-label">${isMulti?'平均':''}冬季影損失</div><div class="kpi-value">${r.winterLossPercent.toFixed(1)}</div><div class="kpi-unit">%</div></div>
+    <div class="kpi-card"><div class="kpi-label">被影時間</div><div class="kpi-value">${r.totalShadowHours}</div><div class="kpi-unit">時間/年</div></div>
+    <div class="kpi-card"><div class="kpi-label">最大ホライズン角</div><div class="kpi-value">${r.maxHorizonAngle.toFixed(1)}</div><div class="kpi-unit">°</div></div>
+    <div class="kpi-card"><div class="kpi-label">障害物数</div><div class="kpi-value">${r.obstacleCount}</div><div class="kpi-unit">件</div></div>`;
+  if (isMulti) {
+    const a = S.multiShadingAggregate;
+    kpiHtml += `
+    <div class="kpi-card green"><div class="kpi-label">最小影損失</div><div class="kpi-value">${a.minLoss.toFixed(1)}</div><div class="kpi-unit">%</div></div>
+    <div class="kpi-card red"><div class="kpi-label">最大影損失</div><div class="kpi-value">${a.maxLoss.toFixed(1)}</div><div class="kpi-unit">%</div></div>
+    <div class="kpi-card"><div class="kpi-label">解析グリッド点数</div><div class="kpi-value">${a.gridPointCount}</div><div class="kpi-unit">点</div></div>`;
+  }
+  document.getElementById('shadingKpis').innerHTML = kpiHtml;
+
+  /* Chart 1: Horizon Profile + Sun Path */
+  if (S.charts.horizon) S.charts.horizon.destroy();
+  const hLabels = Array.from({length:360},(_,i)=>i);
+  const hData = S.horizonProfile || new Array(360).fill(0);
+
+  const sunPaths = ShadingAnalyzer.getSunPathData(S.project.lat, S.project.lon);
+  const sunColors = ['rgba(255,217,61,0.9)','rgba(195,247,58,0.7)','rgba(0,212,255,0.7)','rgba(255,107,157,0.9)'];
+  const sunDatasets = sunPaths.map((sp,i) => ({
+    label: sp.label,
+    data: sp.points.map(p=>({x:p.azimuth, y:p.elevation})),
+    borderColor: sunColors[i],
+    backgroundColor: 'transparent',
+    borderWidth: 2,
+    pointRadius: 0,
+    showLine: true,
+    type: 'scatter'
+  }));
+
+  S.charts.horizon = new Chart(document.getElementById('chartHorizon'), {
+    type: 'scatter',
+    data: {
+      datasets: [
+        {
+          label: 'ホライズンプロファイル',
+          data: hLabels.map((az,i)=>({x:az, y:hData[i]})),
+          backgroundColor: 'rgba(255,107,157,0.2)',
+          borderColor: 'rgba(255,107,157,0.8)',
+          borderWidth: 1,
+          pointRadius: 0,
+          showLine: true,
+          fill: true
+        },
+        ...sunDatasets
+      ]
+    },
+    options: {
+      responsive:true, maintainAspectRatio:false,
+      plugins:{
+        legend:{labels:{color:'#7a7aa0',font:{size:10}},position:'bottom'},
+        title:{display:true,text:'ホライズンプロファイル + 太陽軌道',color:'#7a7aa0'}
+      },
+      scales:{
+        x:{min:0,max:360,
+          title:{display:true,text:'方位角 (°)',color:'#7a7aa0'},
+          ticks:{color:'#7a7aa0',font:{size:10},
+            callback:v=>{const m={0:'N',45:'NE',90:'E',135:'SE',180:'S',225:'SW',270:'W',315:'NW',360:'N'};return m[v]||''}
+          },
+          grid:{color:'rgba(255,255,255,0.05)'}
+        },
+        y:{min:0,max:90,title:{display:true,text:'仰角 (°)',color:'#7a7aa0'},ticks:{color:'#7a7aa0',font:{size:10}},grid:{color:'rgba(255,255,255,0.05)'}}
+      }
+    }
+  });
+
+  /* Chart 2: Monthly Shading Loss */
+  if (S.charts.shadingMonthly) S.charts.shadingMonthly.destroy();
+  const mLabels = r.monthlyResult.map(m=>`${m.month}月`);
+  S.charts.shadingMonthly = new Chart(document.getElementById('chartShadingMonthly'), {
+    type:'bar',
+    data:{
+      labels: mLabels,
+      datasets:[
+        {label:'影損失 (%)',data:r.monthlyResult.map(m=>m.lossPercent),backgroundColor:'rgba(255,107,157,0.4)',borderColor:'rgba(255,107,157,0.8)',borderWidth:1,yAxisID:'y'},
+        {label:'被影時間 (h)',data:r.monthlyResult.map(m=>m.shadowHours),type:'line',borderColor:'rgba(179,136,255,0.8)',backgroundColor:'rgba(179,136,255,0.1)',tension:0.3,fill:false,pointRadius:3,yAxisID:'y1'}
+      ]
+    },
+    options:{
+      responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{labels:{color:'#7a7aa0',font:{size:10}}},title:{display:true,text:'月別影損失 & 被影時間',color:'#7a7aa0'}},
+      scales:{
+        x:{ticks:{color:'#7a7aa0'},grid:{color:'rgba(255,255,255,0.03)'}},
+        y:{position:'left',title:{display:true,text:'損失 (%)',color:'#7a7aa0'},ticks:{color:'#7a7aa0'},grid:{color:'rgba(255,255,255,0.05)'}},
+        y1:{position:'right',title:{display:true,text:'被影時間 (h)',color:'#7a7aa0'},ticks:{color:'#7a7aa0'},grid:{drawOnChartArea:false}}
+      }
+    }
+  });
+
+  /* Alerts */
+  const alerts = [];
+  if (r.annualLossPercent > 10) alerts.push({level:'red',msg:`年間影損失 ${r.annualLossPercent.toFixed(1)}% — 重大な影の影響。周辺環境の改善検討が必要。`});
+  else if (r.annualLossPercent > 5) alerts.push({level:'red',msg:`年間影損失 ${r.annualLossPercent.toFixed(1)}% — 大きな影の影響。障害物の特定と対策が必要。`});
+  else if (r.annualLossPercent > 3) alerts.push({level:'yellow',msg:`年間影損失 ${r.annualLossPercent.toFixed(1)}% — 注意レベル。冬季を中心に影の影響あり。`});
+  else if (r.annualLossPercent > 1) alerts.push({level:'yellow',msg:`年間影損失 ${r.annualLossPercent.toFixed(1)}% — 軽微な影の影響。`});
+  else alerts.push({level:'green',msg:`年間影損失 ${r.annualLossPercent.toFixed(1)}% — 影の影響はほぼなし。`});
+  if (r.winterLossPercent > 10) alerts.push({level:'red',msg:`冬季影損失 ${r.winterLossPercent.toFixed(1)}% — 冬季に顕著な影の影響。`});
+  else if (r.winterLossPercent > 5) alerts.push({level:'yellow',msg:`冬季影損失 ${r.winterLossPercent.toFixed(1)}% — 冬季に影の影響が増大。`});
+  if (r.maxHorizonAngle > 15) alerts.push({level:'yellow',msg:`最大ホライズン角 ${r.maxHorizonAngle.toFixed(1)}° — 周辺に高い地形・障害物あり。`});
+  document.getElementById('shadingAlerts').innerHTML = alerts.map(a=>`<div class="alert-item ${a.level}"><div class="alert-dot"></div>${a.msg}</div>`).join('');
+}
+
+/* ================================================================
+   SIMULATION RUNNER
+   ================================================================ */
+async function runSimulation() {
+  collectProjectInfo();
+  const btn = document.getElementById('btnRunSim');
+  const statusEl = document.getElementById('simStatus');
+  const progressContainer = document.getElementById('simProgressContainer');
+  const progressFill = document.getElementById('simProgressFill');
+
+  if (!S.project.lat || !S.project.lon || !S.project.dcKwp) {
+    statusEl.innerHTML = '<span style="color:var(--neon-pink)">緯度・経度・DC容量は必須です。Step 1 で入力してください。</span>';
+    return;
+  }
+
+  btn.disabled = true;
+  btn.style.opacity = '0.4';
+  btn.textContent = 'シミュレーション実行中...';
+  progressContainer.style.display = '';
+  progressFill.style.width = '10%';
+  const noShading = !S.horizonProfile;
+  if (noShading) statusEl.innerHTML = '<span style="color:var(--neon-yellow)">影データなし — 影損失なしでシミュレーション実行</span>';
+  statusEl.innerHTML = '<span class="loading-spinner" style="width:14px;height:14px;border-width:1.5px;vertical-align:middle"></span> PVGIS TMYデータ取得中...';
+
+  try {
+    progressFill.style.width = '30%';
+    statusEl.innerHTML = '<span class="loading-spinner" style="width:14px;height:14px;border-width:1.5px;vertical-align:middle"></span> 8760時間シミュレーション実行中...';
+    S.simResult = await PVSim.simulate(S.project, null, statusEl);
+    progressFill.style.width = '80%';
+
+    renderPVSimPanel();
+
+    if (S.omData.length) {
+      statusEl.innerHTML = '<span class="loading-spinner" style="width:14px;height:14px;border-width:1.5px;vertical-align:middle"></span> 異常検知分析中...';
+      S.anomalyResult = AnomalyDetector.compare(S.simResult, S.omData);
+      renderSimVsActualCharts();
+      renderAnomalyPanel();
+    }
+
+    /* O&M text health analysis */
+    if (S.omRawTexts.length) {
+      analyzeOMHealth();
+      renderOMHealthPanel();
+    }
+
+    progressFill.style.width = '100%';
+    setTimeout(() => { progressContainer.style.display = 'none'; }, 600);
+    statusEl.innerHTML = '<span style="color:var(--neon-green)">完了</span>';
+    document.getElementById('exportCard').style.display = '';
+    completeStep(4);
+
+  } catch(e) {
+    console.error('PV Simulation Error:', e);
+    statusEl.innerHTML = '<span style="color:var(--neon-pink)">エラー: ' + e.message + '</span>';
+    progressContainer.style.display = 'none';
+  }
+
+  btn.disabled = false;
+  btn.style.opacity = '1';
+  btn.textContent = 'シミュレーション実行';
+}
+
+/* ================================================================
+   RENDER: PV SIM PANEL (KPIs)
+   ================================================================ */
+function renderPVSimPanel() {
+  const r = S.simResult;
+  document.getElementById('pvSimKpis').innerHTML =
+    '<div class="kpi-card green"><div class="kpi-label">年間発電量(予測)</div><div class="kpi-value">'+(r.annualEnergy/1000).toFixed(0)+'</div><div class="kpi-unit">MWh/年</div></div>' +
+    '<div class="kpi-card"><div class="kpi-label">予測PR</div><div class="kpi-value">'+(r.annualPR*100).toFixed(1)+'</div><div class="kpi-unit">%</div></div>' +
+    '<div class="kpi-card"><div class="kpi-label">設備利用率</div><div class="kpi-value">'+(r.annualCF*100).toFixed(1)+'</div><div class="kpi-unit">%</div></div>' +
+    '<div class="kpi-card"><div class="kpi-label">劣化係数</div><div class="kpi-value">'+(r.degradationFactor*100).toFixed(1)+'</div><div class="kpi-unit">%</div></div>' +
+    '<div class="kpi-card"><div class="kpi-label">年間売電収入</div><div class="kpi-value">'+(r.annualRevenue/1000000).toFixed(1)+'</div><div class="kpi-unit">百万円</div></div>';
+
+  /* Monthly charts */
+  document.getElementById('monthlySimCard').style.display = '';
+  const labels = r.monthly.map(m => m.month + '月');
+
+  /* Monthly energy bar chart */
+  if (S.charts.monthlyEnergy) S.charts.monthlyEnergy.destroy();
+  S.charts.monthlyEnergy = new Chart(document.getElementById('chartMonthlyEnergy'), {
+    type:'bar',
+    data:{
+      labels,
+      datasets:[
+        {label:'発電量 (MWh)', data:r.monthly.map(m => m.energy/1000), backgroundColor:'rgba(0,212,255,0.5)', borderColor:'rgba(0,212,255,0.9)', borderWidth:1, yAxisID:'y'},
+        {label:'PR (%)', data:r.monthly.map(m => m.pr*100), type:'line', borderColor:'rgba(195,247,58,0.9)', backgroundColor:'rgba(195,247,58,0.1)', tension:0.3, fill:false, pointRadius:4, pointBackgroundColor:'rgba(195,247,58,0.9)', yAxisID:'y1'}
+      ]
+    },
+    options:{
+      responsive:true, maintainAspectRatio:false,
+      plugins:{legend:{labels:{color:'#7a7aa0',font:{size:11}}}, title:{display:true,text:'月別発電量 & PR',color:'#7a7aa0',font:{size:13}}},
+      scales:{
+        x:{ticks:{color:'#7a7aa0'},grid:{color:'rgba(255,255,255,0.03)'}},
+        y:{position:'left',title:{display:true,text:'発電量 (MWh)',color:'#7a7aa0'},ticks:{color:'#7a7aa0'},grid:{color:'rgba(255,255,255,0.05)'}},
+        y1:{position:'right',title:{display:true,text:'PR (%)',color:'#7a7aa0'},ticks:{color:'#7a7aa0'},grid:{drawOnChartArea:false},min:0,max:100}
+      }
+    }
+  });
+
+  /* Monthly irradiance bar chart */
+  if (S.charts.monthlyIrrad) S.charts.monthlyIrrad.destroy();
+  S.charts.monthlyIrrad = new Chart(document.getElementById('chartMonthlyIrrad'), {
+    type:'bar',
+    data:{
+      labels,
+      datasets:[
+        {label:'GHI (kWh/m²)', data:r.monthly.map(m => m.ghi), backgroundColor:'rgba(255,217,61,0.5)', borderColor:'rgba(255,217,61,0.9)', borderWidth:1, yAxisID:'y'},
+        {label:'POA (kWh/m²)', data:r.monthly.map(m => m.poa), backgroundColor:'rgba(179,136,255,0.5)', borderColor:'rgba(179,136,255,0.9)', borderWidth:1, yAxisID:'y'}
+      ]
+    },
+    options:{
+      responsive:true, maintainAspectRatio:false,
+      plugins:{legend:{labels:{color:'#7a7aa0',font:{size:11}}}, title:{display:true,text:'月別日射量 (GHI / POA)',color:'#7a7aa0',font:{size:13}}},
+      scales:{
+        x:{ticks:{color:'#7a7aa0'},grid:{color:'rgba(255,255,255,0.03)'}},
+        y:{title:{display:true,text:'kWh/m²',color:'#7a7aa0'},ticks:{color:'#7a7aa0'},grid:{color:'rgba(255,255,255,0.05)'}}
+      }
+    }
+  });
+
+  /* Monthly detail table */
+  let tableHtml = '<thead><tr><th>月</th><th>GHI (kWh/m²)</th><th>POA (kWh/m²)</th><th>発電量 (MWh)</th><th>PR (%)</th><th>CF (%)</th><th>セル温度 (°C)</th></tr></thead><tbody>';
+  let totalGHI=0, totalPOA=0, totalEnergy=0;
+  r.monthly.forEach(m => {
+    totalGHI += m.ghi; totalPOA += m.poa; totalEnergy += m.energy;
+    tableHtml += `<tr><td>${m.month}月</td><td>${m.ghi.toFixed(1)}</td><td>${m.poa.toFixed(1)}</td><td>${(m.energy/1000).toFixed(1)}</td><td>${(m.pr*100).toFixed(1)}</td><td>${(m.cf*100).toFixed(1)}</td><td>${m.avgCellTemp.toFixed(1)}</td></tr>`;
+  });
+  tableHtml += `<tr style="font-weight:700;border-top:2px solid var(--neon-cyan)"><td>合計/平均</td><td>${totalGHI.toFixed(0)}</td><td>${totalPOA.toFixed(0)}</td><td>${(totalEnergy/1000).toFixed(0)}</td><td>${(r.annualPR*100).toFixed(1)}</td><td>${(r.annualCF*100).toFixed(1)}</td><td>—</td></tr>`;
+  tableHtml += '</tbody>';
+  document.getElementById('monthlySimTable').innerHTML = tableHtml;
+
+  /* Yearly degradation projection */
+  if (r.yearlyProjection && r.yearlyProjection.length > 1) {
+    document.getElementById('yearlyProjectionCard').style.display = '';
+    const yp = r.yearlyProjection;
+    const yrLabels = yp.map(y => y.year + '年');
+
+    /* Stacked bar: monthly energy per year */
+    if (S.charts.yearlyEnergy) S.charts.yearlyEnergy.destroy();
+    const monthColors = [
+      'rgba(0,212,255,0.6)','rgba(0,180,230,0.6)','rgba(0,150,200,0.6)',
+      'rgba(195,247,58,0.6)','rgba(160,220,50,0.6)','rgba(130,190,40,0.6)',
+      'rgba(255,217,61,0.6)','rgba(255,190,50,0.6)','rgba(255,160,40,0.6)',
+      'rgba(255,107,157,0.6)','rgba(230,90,140,0.6)','rgba(179,136,255,0.6)'
+    ];
+    const monthNames = ['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'];
+    const datasets = [];
+    for (let mi = 0; mi < 12; mi++) {
+      datasets.push({
+        label: monthNames[mi],
+        data: yp.map(y => y.monthly[mi].energy / 1000),
+        backgroundColor: monthColors[mi],
+        borderWidth: 0
+      });
+    }
+    S.charts.yearlyEnergy = new Chart(document.getElementById('chartYearlyEnergy'), {
+      type:'bar',
+      data:{labels: yrLabels, datasets},
+      options:{
+        responsive:true, maintainAspectRatio:false,
+        plugins:{
+          legend:{display:false},
+          title:{display:true, text:'年次発電量推移（劣化反映・月別内訳）', color:'#7a7aa0', font:{size:13}},
+          tooltip:{
+            callbacks:{
+              afterBody: function(items) {
+                const idx = items[0].dataIndex;
+                const total = yp[idx].annualEnergy / 1000;
+                return `合計: ${total.toFixed(0)} MWh / 劣化: ${(yp[idx].degradationFactor*100).toFixed(1)}%`;
+              }
+            }
+          }
+        },
+        scales:{
+          x:{stacked:true, ticks:{color:'#7a7aa0'}, grid:{color:'rgba(255,255,255,0.03)'}},
+          y:{stacked:true, title:{display:true, text:'発電量 (MWh)', color:'#7a7aa0'}, ticks:{color:'#7a7aa0'}, grid:{color:'rgba(255,255,255,0.05)'}}
+        }
+      }
+    });
+
+    /* Yearly detail table */
+    let yrHtml = '<thead><tr><th>年度</th><th>経過年</th><th>劣化係数</th>';
+    monthNames.forEach(n => yrHtml += '<th>' + n + '</th>');
+    yrHtml += '<th style="color:var(--neon-cyan)">年間合計</th><th>売電収入</th></tr></thead><tbody>';
+    for (const y of yp) {
+      yrHtml += `<tr><td style="font-weight:600">${y.year}</td><td>${y.yearsSinceCOD}</td><td>${(y.degradationFactor*100).toFixed(1)}%</td>`;
+      y.monthly.forEach(m => yrHtml += `<td>${(m.energy/1000).toFixed(1)}</td>`);
+      yrHtml += `<td style="font-weight:700;color:var(--neon-cyan)">${(y.annualEnergy/1000).toFixed(0)}</td>`;
+      yrHtml += `<td>${(y.annualRevenue/1000000).toFixed(1)}百万</td></tr>`;
+    }
+    yrHtml += '</tbody>';
+    document.getElementById('yearlyProjectionTable').innerHTML = yrHtml;
+  }
+}
+
+/* ================================================================
+   RENDER: SIM VS ACTUAL CHARTS
+   ================================================================ */
+function renderSimVsActualCharts() {
+  const r = S.anomalyResult || AnomalyDetector.compare(S.simResult, S.omData);
+  if (!r.deviations.length) return;
+
+  document.getElementById('simChartsCard').style.display = '';
+  const labels = r.deviations.map(d => d.month+'月');
+
+  if (S.charts.simVsActual) S.charts.simVsActual.destroy();
+  S.charts.simVsActual = new Chart(document.getElementById('chartSimVsActual'),{
+    type:'bar',data:{labels,datasets:[
+      {label:'予測(kWh)',data:r.deviations.map(d=>d.simEnergy),backgroundColor:'rgba(0,212,255,0.4)',borderColor:'rgba(0,212,255,0.8)',borderWidth:1},
+      {label:'実績(kWh)',data:r.deviations.map(d=>d.actualEnergy),backgroundColor:'rgba(195,247,58,0.4)',borderColor:'rgba(195,247,58,0.8)',borderWidth:1}
+    ]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{color:'#7a7aa0'}},title:{display:true,text:'月次発電量: 予測 vs 実績',color:'#7a7aa0'}},scales:{x:{ticks:{color:'#7a7aa0'},grid:{color:'rgba(255,255,255,0.03)'}},y:{ticks:{color:'#7a7aa0'},grid:{color:'rgba(255,255,255,0.05)'}}}}
+  });
+
+  if (S.charts.deviation) S.charts.deviation.destroy();
+  S.charts.deviation = new Chart(document.getElementById('chartDeviation'),{
+    type:'bar',data:{labels,datasets:[{label:'偏差(%)',data:r.deviations.map(d=>d.deviation),
+      backgroundColor:r.deviations.map(d=>{
+        if(d.deviation===null)return 'rgba(255,255,255,0.1)';
+        return Math.abs(d.deviation)<=3?'rgba(195,247,58,0.5)':Math.abs(d.deviation)<=5?'rgba(255,217,61,0.5)':'rgba(255,107,157,0.5)';
+      }),borderWidth:0}]},
+    options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},title:{display:true,text:'月次偏差率 (実績-予測)/予測',color:'#7a7aa0'}},scales:{x:{ticks:{color:'#7a7aa0'},grid:{color:'rgba(255,255,255,0.03)'}},y:{ticks:{color:'#7a7aa0'},grid:{color:'rgba(255,255,255,0.05)'}}}}
+  });
+}
+
+/* ================================================================
+   RENDER: ANOMALY PANEL
+   ================================================================ */
+function renderAnomalyPanel() {
+  const r = S.anomalyResult;
+  if (!r) return;
+  document.getElementById('anomalyCard').style.display = '';
+  const list = document.getElementById('anomalyList');
+  let html = '';
+  r.patterns.forEach(p => { html += '<div class="alert-item yellow"><div class="alert-dot"></div>'+p.msg+'</div>'; });
+  r.anomalies.forEach(a => { html += '<div class="alert-item '+(Math.abs(a.deviation)>20?'red':'yellow')+'"><div class="alert-dot"></div>'+a.msg+'</div>'; });
+  if (!html) html = '<div class="alert-item green"><div class="alert-dot"></div>シミュレーションと実績の乖離は許容範囲内です。</div>';
+  list.innerHTML = html;
+}
+
+/* ================================================================
+   RENDER: O&M HEALTH PANEL
+   ================================================================ */
+function renderOMHealthPanel() {
+  const r = S.omHealthResult;
+  if (!r) return;
+  document.getElementById('omHealthCard').style.display = '';
+
+  /* KPI cards */
+  let kpiHtml = '';
+  for (const [key, cat] of Object.entries(r)) {
+    const scoreBar = '■'.repeat(cat.score) + '□'.repeat(5-cat.score);
+    kpiHtml += `<div class="kpi-card ${cat.color}" style="border-left-width:4px">
+      <div class="kpi-label">${cat.label}</div>
+      <div class="kpi-value" style="font-size:18px">${cat.scoreLabel}</div>
+      <div class="kpi-unit" style="letter-spacing:2px">${scoreBar} (${cat.score}/5)</div>
+      <div class="kpi-unit">検出: ${cat.hitCount}件</div>
+    </div>`;
+  }
+  document.getElementById('omHealthKpis').innerHTML = kpiHtml;
+
+  /* Detail tables per category */
+  let detailHtml = '';
+  for (const [key, cat] of Object.entries(r)) {
+    if (!cat.hits.length) {
+      detailHtml += `<div style="margin-top:16px"><h3 style="color:var(--neon-green);font-size:13px">${cat.label} — リスクキーワード検出なし</h3></div>`;
+      continue;
+    }
+    const sevLabels = {1:'低',2:'中',3:'高'};
+    const sevColors = {1:'var(--neon-green)',2:'var(--neon-yellow)',3:'var(--neon-pink)'};
+    detailHtml += `<div style="margin-top:16px"><h3 style="font-size:13px;color:${cat.color === 'red' ? 'var(--neon-pink)' : cat.color === 'yellow' ? 'var(--neon-yellow)' : 'var(--neon-green)'}">${cat.label} — 検出キーワード (${cat.hitCount}件)</h3>`;
+    detailHtml += '<table class="detail-table"><thead><tr><th>キーワード</th><th>検出数</th><th>重要度</th></tr></thead><tbody>';
+    for (const h of cat.hits) {
+      detailHtml += `<tr><td>${h.word}</td><td style="text-align:center">${h.count}</td><td style="color:${sevColors[h.severity]};text-align:center">${sevLabels[h.severity]}</td></tr>`;
+    }
+    detailHtml += '</tbody></table></div>';
+  }
+  document.getElementById('omHealthDetails').innerHTML = detailHtml;
+}
+
+/* ================================================================
+   INPUT DATA EXPORT / IMPORT
+   ================================================================ */
+function exportInputData() {
+  collectProjectInfo();
+  const data = {
+    type: 'pvsim_input_data',
+    version: '1.0',
+    exportDate: new Date().toISOString(),
+    project: {
+      name: S.project.name,
+      lat: S.project.lat,
+      lon: S.project.lon,
+      dcKwp: S.project.dcKwp,
+      acKw: S.project.acKw,
+      fit: S.project.fit,
+      cod: S.project.cod
+    },
+    module: {
+      name: S.project.moduleName,
+      pmax: S.project.modulePmax,
+      voc: S.project.moduleVoc,
+      isc: S.project.moduleIsc,
+      vmp: S.project.moduleVmp,
+      imp: S.project.moduleImp,
+      alphaIsc: S.project.alphaIsc,
+      betaVoc: S.project.betaVoc,
+      gamma: S.project.gamma,
+      longMM: S.project.moduleLong,
+      shortMM: S.project.moduleShort,
+      cells: S.project.moduleCells,
+      bifacial: S.project.bifacial,
+      bifaciality: S.project.bifaciality
+    },
+    pcs: {
+      name: S.project.pcsName,
+      ratedKw: S.project.pcsRatedKw,
+      efficiency: S.project.pcsEff,
+      mpptMin: S.project.pcsMpptMin,
+      mpptMax: S.project.pcsMpptMax,
+      startV: S.project.pcsStartV,
+      maxV: S.project.pcsMaxV,
+      maxI: S.project.pcsMaxI
+    },
+    arrays: S.project.arrays,
+    rowLayout: {
+      pitch: S.project.rowPitch,
+      collectorWidth: S.project.collectorWidth,
+      groundClearance: S.project.groundClearance
+    },
+    losses: {
+      soiling: S.project.soiling,
+      mismatch: S.project.mismatch,
+      wiringDC: S.project.wiringDC,
+      wiringAC: S.project.wiringAC,
+      transformer: S.project.transformer,
+      unavailability: S.project.unavailability,
+      plantConsumption: S.project.plantConsumption,
+      albedo: S.project.albedo,
+      lid: S.project.lid,
+      degRate: S.project.degRate,
+      rearStructLoss: S.project.rearStructLoss,
+      rearMismatch: S.project.rearMismatch
+    },
+    temperature: {
+      u0: S.project.u0,
+      u1: S.project.u1
+    },
+    shading: {
+      distance: S.project.shadeDistance,
+      diffuseFactor: S.project.shadeDiffuseFactor
+    }
+  };
+  const blob = new Blob([JSON.stringify(data, null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = (S.project.name || 'pvsim') + '_input.json';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  document.getElementById('inputDataStatus').textContent = 'エクスポート完了';
+  setTimeout(() => document.getElementById('inputDataStatus').textContent = '', 3000);
+}
+
+function importInputData(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    try {
+      const data = JSON.parse(e.target.result);
+      if (data.type !== 'pvsim_input_data') {
+        alert('このファイルはPVシミュレーション入力データではありません。');
+        return;
+      }
+      const p = data.project || {};
+      const m = data.module || {};
+      const pcs = data.pcs || {};
+      const arr = data.arrays || [];
+      const row = data.rowLayout || {};
+      const loss = data.losses || {};
+      const temp = data.temperature || {};
+      const shade = data.shading || {};
+
+      /* Project basics */
+      if (p.name) document.getElementById('projName').value = p.name;
+      if (p.lat) document.getElementById('projLat').value = p.lat;
+      if (p.lon) document.getElementById('projLon').value = p.lon;
+      if (p.dcKwp) document.getElementById('projDC').value = p.dcKwp;
+      if (p.acKw) document.getElementById('projAC').value = p.acKw;
+      if (p.fit) document.getElementById('projFIT').value = p.fit;
+      if (p.cod) document.getElementById('projCOD').value = p.cod;
+
+      /* Module */
+      if (m.name) document.getElementById('modName').value = m.name;
+      if (m.pmax) document.getElementById('modPmax').value = m.pmax;
+      if (m.voc) document.getElementById('modVoc').value = m.voc;
+      if (m.isc) document.getElementById('modIsc').value = m.isc;
+      if (m.vmp) document.getElementById('modVmp').value = m.vmp;
+      if (m.imp) document.getElementById('modImp').value = m.imp;
+      if (m.alphaIsc) document.getElementById('modAlphaIsc').value = m.alphaIsc;
+      if (m.betaVoc) document.getElementById('modBetaVoc').value = m.betaVoc;
+      if (m.gamma) document.getElementById('projGamma').value = (m.gamma * 100).toFixed(2);
+      if (m.longMM) document.getElementById('modLong').value = m.longMM;
+      if (m.shortMM) document.getElementById('modShort').value = m.shortMM;
+      if (m.cells) document.getElementById('modCells').value = m.cells;
+      if (m.bifacial !== undefined) {
+        document.getElementById('projBifacial').value = m.bifacial ? '1' : '0';
+        toggleBifacialFields();
+      }
+      if (m.bifaciality) document.getElementById('projBifaciality').value = m.bifaciality;
+
+      /* PCS */
+      if (pcs.name) document.getElementById('pcsName').value = pcs.name;
+      if (pcs.ratedKw) document.getElementById('pcsRatedKw').value = pcs.ratedKw;
+      if (pcs.efficiency) document.getElementById('pcsEff').value = (pcs.efficiency * 100).toFixed(1);
+      if (pcs.mpptMin) document.getElementById('pcsMpptMin').value = pcs.mpptMin;
+      if (pcs.mpptMax) document.getElementById('pcsMpptMax').value = pcs.mpptMax;
+      if (pcs.startV) document.getElementById('pcsStartV').value = pcs.startV;
+      if (pcs.maxV) document.getElementById('pcsMaxV').value = pcs.maxV;
+      if (pcs.maxI) document.getElementById('pcsMaxI').value = pcs.maxI;
+
+      /* Arrays */
+      if (arr.length >= 1) {
+        document.getElementById('arr1Tilt').value = arr[0].tilt;
+        document.getElementById('arr1Az').value = arr[0].azimuth;
+        document.getElementById('arr1Frac').value = arr[0].fraction;
+      }
+      if (arr.length >= 2) {
+        document.getElementById('arr2Tilt').value = arr[1].tilt;
+        document.getElementById('arr2Az').value = arr[1].azimuth;
+        document.getElementById('arr2Frac').value = arr[1].fraction;
+      }
+
+      /* Row layout */
+      if (row.pitch) document.getElementById('projRowPitch').value = row.pitch;
+      if (row.collectorWidth) document.getElementById('projCollectorWidth').value = row.collectorWidth;
+      if (row.groundClearance) document.getElementById('projGroundClearance').value = row.groundClearance;
+
+      /* Losses (stored as fractions, form shows %) */
+      if (loss.soiling) document.getElementById('projSoiling').value = (loss.soiling * 100).toFixed(1);
+      if (loss.mismatch) document.getElementById('projMismatch').value = (loss.mismatch * 100).toFixed(1);
+      if (loss.wiringDC) document.getElementById('projWiringDC').value = (loss.wiringDC * 100).toFixed(1);
+      if (loss.wiringAC) document.getElementById('projWiringAC').value = (loss.wiringAC * 100).toFixed(1);
+      if (loss.transformer) document.getElementById('projTransformer').value = (loss.transformer * 100).toFixed(1);
+      if (loss.unavailability) document.getElementById('projUnavail').value = (loss.unavailability * 100).toFixed(1);
+      if (loss.plantConsumption) document.getElementById('projPlantConsumption').value = (loss.plantConsumption * 100).toFixed(1);
+      if (loss.albedo) document.getElementById('projAlbedo').value = loss.albedo;
+      if (loss.lid) document.getElementById('projLID').value = (loss.lid * 100).toFixed(1);
+      if (loss.degRate) document.getElementById('projDegRate').value = (loss.degRate * 100).toFixed(1);
+      if (loss.rearStructLoss) document.getElementById('projRearStructLoss').value = (loss.rearStructLoss * 100).toFixed(0);
+      if (loss.rearMismatch) document.getElementById('projRearMismatch').value = (loss.rearMismatch * 100).toFixed(0);
+
+      /* Temperature model */
+      if (temp.u0) document.getElementById('projU0').value = temp.u0;
+      if (temp.u1) document.getElementById('projU1').value = temp.u1;
+
+      /* Shading */
+      if (shade.distance) document.getElementById('shadeDistance').value = shade.distance;
+      if (shade.diffuseFactor) document.getElementById('shadeDiffuseFactor').value = shade.diffuseFactor;
+
+      document.getElementById('inputDataStatus').textContent = 'インポート完了: ' + (p.name || file.name);
+      setTimeout(() => document.getElementById('inputDataStatus').textContent = '', 5000);
+      collectProjectInfo();
+    } catch(err) {
+      alert('JSONの読み込みに失敗しました: ' + err.message);
+    }
+  };
+  reader.readAsText(file);
+  event.target.value = '';
+}
+
+/* ================================================================
+   JSON EXPORT (SIMULATION RESULTS)
+   ================================================================ */
+function exportJSON() {
+  collectProjectInfo();
+  if (!S.simResult && !S.shadingResult) { alert('シミュレーションまたは影解析をまず実行してください。'); return; }
+  const payload = {
+    type: 'pvsim_shading_result',
+    version: '1.1',
+    exportDate: new Date().toISOString(),
+    project: S.project,
+    equipSpecs: S.equipSpecs,
+    simResult: S.simResult ? {
+      monthly: S.simResult.monthly,
+      annualEnergy: S.simResult.annualEnergy,
+      annualPR: S.simResult.annualPR,
+      annualCF: S.simResult.annualCF,
+      annualRevenue: S.simResult.annualRevenue,
+      degradationFactor: S.simResult.degradationFactor
+    } : null,
+    anomalyResult: S.anomalyResult ? {
+      deviations: S.anomalyResult.deviations,
+      patterns: S.anomalyResult.patterns,
+      anomalies: S.anomalyResult.anomalies,
+      scores: S.anomalyResult.scores
+    } : null,
+    kpis: {
+      ewPR: S.kpis.ewPR,
+      degradation: S.kpis.degradation,
+      avgAvail: S.kpis.avgAvail,
+      mtbf: S.kpis.mtbf,
+      totalFaults: S.kpis.totalFaults
+    },
+    horizonProfile: S.horizonProfile,
+    obstacles: S.obstacles,
+    shadingResult: S.shadingResult,
+    multiShadingAggregate: S.multiShadingAggregate,
+    plantBoundary: S.plantBoundary,
+    gridPoints: S.gridPoints,
+    shadingScore: S.shadingResult ? ShadingAnalyzer.getAutoScore(S.shadingResult.annualLossPercent) : null
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = (S.project.name || 'pvsim') + '_result.json';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+/* ================================================================
+   IMPORT FROM MAIN DD TOOL (JSON)
+   ================================================================ */
+function populateFormFromProject(p) {
+  if (!p) return;
+  if (p.name) document.getElementById('projName').value = p.name;
+  if (p.lat) document.getElementById('projLat').value = p.lat;
+  if (p.lon) document.getElementById('projLon').value = p.lon;
+  if (p.dcKwp) document.getElementById('projDC').value = p.dcKwp;
+  if (p.acKw) document.getElementById('projAC').value = p.acKw;
+  if (p.fit) document.getElementById('projFIT').value = p.fit;
+  if (p.cod) document.getElementById('projCOD').value = p.cod;
+  /* Module specs */
+  if (p.moduleName) document.getElementById('modName').value = p.moduleName;
+  if (p.modulePmax) document.getElementById('modPmax').value = p.modulePmax;
+  if (p.moduleVoc) document.getElementById('modVoc').value = p.moduleVoc;
+  if (p.moduleIsc) document.getElementById('modIsc').value = p.moduleIsc;
+  if (p.moduleVmp) document.getElementById('modVmp').value = p.moduleVmp;
+  if (p.moduleImp) document.getElementById('modImp').value = p.moduleImp;
+  if (p.alphaIsc) document.getElementById('modAlphaIsc').value = p.alphaIsc;
+  if (p.betaVoc) document.getElementById('modBetaVoc').value = p.betaVoc;
+  if (p.gamma) document.getElementById('projGamma').value = (p.gamma * 100).toFixed(2);
+  if (p.moduleLong) document.getElementById('modLong').value = p.moduleLong;
+  if (p.moduleShort) document.getElementById('modShort').value = p.moduleShort;
+  if (p.moduleCells) document.getElementById('modCells').value = p.moduleCells;
+  if (p.bifacial !== undefined) document.getElementById('projBifacial').value = p.bifacial ? '1' : '0';
+  if (p.bifaciality) document.getElementById('projBifaciality').value = p.bifaciality;
+  /* PCS specs */
+  if (p.pcsName) document.getElementById('pcsName').value = p.pcsName;
+  if (p.pcsRatedKw) document.getElementById('pcsRatedKw').value = p.pcsRatedKw;
+  if (p.pcsEff) document.getElementById('pcsEff').value = (p.pcsEff * 100).toFixed(1);
+  if (p.pcsMpptMin) document.getElementById('pcsMpptMin').value = p.pcsMpptMin;
+  if (p.pcsMpptMax) document.getElementById('pcsMpptMax').value = p.pcsMpptMax;
+  if (p.pcsStartV) document.getElementById('pcsStartV').value = p.pcsStartV;
+  if (p.pcsMaxV) document.getElementById('pcsMaxV').value = p.pcsMaxV;
+  if (p.pcsMaxI) document.getElementById('pcsMaxI').value = p.pcsMaxI;
+  /* Loss params */
+  if (p.soiling) document.getElementById('projSoiling').value = (p.soiling * 100).toFixed(1);
+  if (p.mismatch) document.getElementById('projMismatch').value = (p.mismatch * 100).toFixed(1);
+  if (p.wiringDC) document.getElementById('projWiringDC').value = (p.wiringDC * 100).toFixed(1);
+  if (p.wiringAC) document.getElementById('projWiringAC').value = (p.wiringAC * 100).toFixed(1);
+  if (p.transformer) document.getElementById('projTransformer').value = (p.transformer * 100).toFixed(1);
+  if (p.unavailability) document.getElementById('projUnavail').value = (p.unavailability * 100).toFixed(1);
+  if (p.albedo) document.getElementById('projAlbedo').value = p.albedo;
+  if (p.lid) document.getElementById('projLID').value = (p.lid * 100).toFixed(1);
+  if (p.degRate) document.getElementById('projDegRate').value = (p.degRate * 100).toFixed(1);
+  if (p.u0) document.getElementById('projU0').value = p.u0;
+  if (p.u1) document.getElementById('projU1').value = p.u1;
+  if (p.rearStructLoss) document.getElementById('projRearStructLoss').value = (p.rearStructLoss * 100).toFixed(0);
+  if (p.rearMismatch) document.getElementById('projRearMismatch').value = (p.rearMismatch * 100).toFixed(0);
+  /* Array config */
+  if (p.arrays && p.arrays.length > 0) {
+    document.getElementById('arr1Tilt').value = p.arrays[0].tilt;
+    document.getElementById('arr1Az').value = p.arrays[0].azimuth;
+    document.getElementById('arr1Frac').value = p.arrays[0].fraction;
+    if (p.arrays.length > 1) {
+      document.getElementById('arr2Tilt').value = p.arrays[1].tilt;
+      document.getElementById('arr2Az').value = p.arrays[1].azimuth;
+      document.getElementById('arr2Frac').value = p.arrays[1].fraction;
+    }
+  }
+  if (p.rowPitch) document.getElementById('projRowPitch').value = p.rowPitch;
+  if (p.collectorWidth) document.getElementById('projCollectorWidth').value = p.collectorWidth;
+  if (p.groundClearance) document.getElementById('projGroundClearance').value = p.groundClearance;
+  toggleBifacialFields();
+}
+
+function importFromDDTool() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.json';
+  input.onchange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const data = JSON.parse(text);
+      if (data.type === 'pvsim_result') {
+        if (data.project) { S.project = data.project; populateFormFromProject(data.project); }
+        if (data.equipSpecs) { Object.assign(S.equipSpecs, data.equipSpecs); applyEquipSpecs(); }
+        if (data.simResult) { S.simResult = data.simResult; renderPVSimPanel(); }
+        if (data.anomalyResult) { S.anomalyResult = data.anomalyResult; renderSimVsActualCharts(); renderAnomalyPanel(); }
+        if (data.kpis) Object.assign(S.kpis, data.kpis);
+        document.getElementById('exportCard').style.display = '';
+        alert('インポート完了: ' + (data.project?.name || 'unknown'));
+      } else if (data.type === 'pvsim_shading_result') {
+        if (data.project) { S.project = data.project; populateFormFromProject(data.project); }
+        if (data.equipSpecs) { Object.assign(S.equipSpecs, data.equipSpecs); applyEquipSpecs(); }
+        if (data.simResult) { S.simResult = data.simResult; renderPVSimPanel(); }
+        if (data.anomalyResult) { S.anomalyResult = data.anomalyResult; renderSimVsActualCharts(); renderAnomalyPanel(); }
+        if (data.kpis) Object.assign(S.kpis, data.kpis);
+        if (data.horizonProfile) S.horizonProfile = data.horizonProfile;
+        if (data.obstacles) S.obstacles = data.obstacles;
+        if (data.shadingResult) { S.shadingResult = data.shadingResult; renderShadingPanel(); document.getElementById('shadingResultCard').style.display = ''; }
+        if (data.multiShadingAggregate) S.multiShadingAggregate = data.multiShadingAggregate;
+        document.getElementById('exportCard').style.display = '';
+        alert('インポート完了: ' + (data.project?.name || 'unknown'));
+      } else if (data.type === 'shading_result') {
+        if (data.horizonProfile) S.horizonProfile = data.horizonProfile;
+        if (data.obstacles) S.obstacles = data.obstacles;
+        if (data.shadingResult) S.shadingResult = data.shadingResult;
+        if (data.multiShadingAggregate) S.multiShadingAggregate = data.multiShadingAggregate;
+        alert('影解析結果をインポートしました。シミュレーションを再実行すると影損失が反映されます。');
+      } else if (data.horizonProfile) {
+        S.horizonProfile = data.horizonProfile;
+        alert('ホライズンプロファイルをインポートしました。シミュレーションを再実行すると影損失が反映されます。');
+      } else {
+        alert('対応していないJSONフォーマットです。');
+      }
+    } catch(err) {
+      alert('JSONの読み込みに失敗しました: ' + err.message);
+    }
+  };
+  input.click();
+}
+
+/* ================================================================
+   INIT
+   ================================================================ */
+updateChecklist();
+
+document.addEventListener('DOMContentLoaded', () => {
+  const latInput = document.getElementById('projLat');
+  const lonInput = document.getElementById('projLon');
+
+  let mapInitTimeout = null;
+  function onLatLonChange() {
+    clearTimeout(mapInitTimeout);
+    mapInitTimeout = setTimeout(() => {
+      const lat = parseFloat(latInput.value);
+      const lon = parseFloat(lonInput.value);
+      if (lat && lon && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) {
+        ShadingAnalyzer.updateMapCenter();
+      }
+    }, 500);
+  }
+
+  latInput.addEventListener('input', onLatLonChange);
+  lonInput.addEventListener('input', onLatLonChange);
+
+  /* Initialize map with default Tokyo view */
+  ShadingAnalyzer.initMap();
+});
+</script>
+</body>
+</html>
